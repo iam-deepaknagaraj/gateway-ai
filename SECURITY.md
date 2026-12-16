@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the latest version only.
+Fixes go into the latest version only. Update with `npm update -g gateway-ai`.
 
 ## Reporting a problem
 
@@ -21,6 +21,6 @@ Please do not open a public issue for a security problem. Report it privately: o
 
 ## What you should do
 
-- Back up `api/data/master.key` (or `MASTER_KEY`) with the database, and keep both private.
+- Back up `master.key` (or `MASTER_KEY`) with the database, and keep both private. They are in `~/.gateway-ai/data` for an npm install, `api/data` when run from the source, and `/data` in Docker.
 - Put HTTPS in front of it before using it from another computer or phone (`TLS_CERT`, `TLS_KEY`).
 - Provider terms differ. Check that your use of a free tier or subscription through a gateway is allowed.

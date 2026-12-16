@@ -30,7 +30,16 @@ your app ──▶  /v1/chat/completions  ──▶  route + strategy ──▶ 
 
 Requires Node 22 or newer.
 
-**One command** (installs, builds, starts and opens the browser; Ctrl+C stops it):
+**From npm:**
+
+```bash
+npm install -g gateway-ai
+gateway-ai              # gateway-ai --help lists the options; gateway-ai stop stops it
+```
+
+Data is kept in `~/.gateway-ai/data` and settings in `~/.gateway-ai/.env`; `GATEWAY_HOME` moves both.
+
+**From the source code** (installs, builds, starts and opens the browser; Ctrl+C stops it):
 
 ```bash
 node start.mjs          # on Windows you can also double-click start.cmd
@@ -56,8 +65,9 @@ cd ../api && npm install && npm run build && npm start
 **Docker:**
 
 ```bash
-docker build -t ai-routes .
-docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v ai-routes-data:/data ai-routes
+docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data ghcr.io/iam-deepaknagaraj/gateway-ai:latest
+# or build it yourself
+docker build -t gateway-ai . && docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data gateway-ai
 ```
 
 ### First 5 minutes
@@ -320,7 +330,7 @@ Model lists show a kind per model (text, reasoning, vision, code, image, video, 
 
 ## Backups
 
-Settings has Download backup / Restore from file for providers, accounts, models, routes and gateway keys (not logs). A copy is also saved once a day to `BACKUP_DIR` (default `data/backups`, newest `BACKUP_KEEP=7` kept; `0` turns it off). API keys stay encrypted in the file: keep `data/master.key` (or `MASTER_KEY`) with it.
+Settings has Download backup / Restore from file for providers, accounts, models, routes and gateway keys (not logs). A copy is also saved once a day to `BACKUP_DIR` (default `data/backups` under the data folder, newest `BACKUP_KEEP=7` kept; `0` turns it off). API keys stay encrypted in the file: keep `data/master.key` (or `MASTER_KEY`) with it.
 
 ## Docker Compose
 

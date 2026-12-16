@@ -13,9 +13,11 @@ A local AI gateway that puts your API keys, subscriptions and free tiers behind 
 and moves to another model by itself when one is busy.
 
 ![Version](https://img.shields.io/badge/version-1.0.1-8250fb)
+[![npm](https://img.shields.io/npm/v/gateway-ai?color=cb3837&label=npm)](https://www.npmjs.com/package/gateway-ai)
+[![Release](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml/badge.svg)](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Providers](https://img.shields.io/badge/providers-109-f94ba8)
-![Tests](https://img.shields.io/badge/tests-275%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-276%20passing-2ea44f)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Quick start](#quick-start) • [Features](#features) • [Screenshots](#screenshots) • [Guide](docs/GUIDE.md) • [Changelog](CHANGELOG.md)<br>
@@ -51,15 +53,29 @@ flowchart LR
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 22 or newer. In the project folder:
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
-git clone https://github.com/iam-deepaknagaraj/gateway-ai.git
-cd gateway-ai
-node start.mjs
+npm install -g gateway-ai
 ```
 
-It installs what is missing, builds, starts and opens `http://localhost:3000`. On Windows you can double-click `start.cmd` instead.
+```bash
+gateway-ai
+```
+
+It starts on `http://localhost:3000` and opens your browser.
+
+| Command | What it does |
+|---|---|
+| `gateway-ai --port 8080` | Use another port |
+| `gateway-ai --no-open` | Don't open the browser |
+| `gateway-ai stop` | Stop a running server |
+| `npm update -g gateway-ai` | Update |
+| `npx gateway-ai` | Run without installing |
+
+Your providers, keys and database are kept in `~/.gateway-ai` (change with `GATEWAY_HOME`), so updating or removing the package leaves them alone. Settings can go in `~/.gateway-ai/.env`.
+
+### First steps
 
 | Step | What you do |
 |---|---|
@@ -79,24 +95,25 @@ curl http://localhost:3000/v1/chat/completions \
 <summary><b>Run with Docker</b></summary>
 
 ```bash
-cp .env.example .env      # set ADMIN_TOKEN
-docker compose up -d --build
+docker run -d -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data ghcr.io/iam-deepaknagaraj/gateway-ai:latest
 ```
 
-The database, encryption key and daily backups live in the `ai-routes-data` volume.
+The database, encryption key and daily backups live in the `gateway-data` volume. To build it yourself instead, copy `.env.example` to `.env`, set `ADMIN_TOKEN` and run `docker compose up -d --build`.
 
 </details>
 
 <details>
-<summary><b>Run for development</b></summary>
+<summary><b>Run from the source code</b></summary>
 
 ```bash
-cd ui && npm install                      # once
+git clone https://github.com/iam-deepaknagaraj/gateway-ai.git
+cd gateway-ai
+node start.mjs
 ```
 
-```bash
-cd api && npm install && npm run dev      # API and interface on http://localhost:3000, with hot reload
-```
+It installs what is missing, builds, starts and opens the app. On Windows you can double-click `start.cmd` instead. Data is kept in `api/data/`.
+
+To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 
 </details>
 

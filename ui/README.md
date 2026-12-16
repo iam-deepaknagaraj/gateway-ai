@@ -1,32 +1,12 @@
-# React + TypeScript + Vite
+# Gateway interface
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The web interface of [Gateway](../README.md): React, Vite, Tailwind CSS and shadcn/ui.
 
-Currently, two official plugins are available:
+`npm run dev` in `../api` serves it together with the API on `http://localhost:3000`, with hot reload. See [Contributing](../CONTRIBUTING.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Command | What it does |
+|---|---|
+| `npm run build` | Type check and build into `dist/` |
+| `npm run lint` | Refuses raw form elements outside `src/components/ui/` |
+| `npm run i18n:missing` | Lists text without translations |
+| `npm run logos` | Downloads the provider icons again |
