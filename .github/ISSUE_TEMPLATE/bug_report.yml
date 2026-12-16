@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as it should
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please **remove API keys, gateway keys and tokens** from anything you paste."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Gateway version
+      description: "`gateway-ai --version`, or the number at the bottom of the menu"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options: [npm, Docker, From source]
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Provider, model and tool involved
+      placeholder: "e.g. Groq, llama-3.3-70b, Cursor"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages or logs
+      render: text

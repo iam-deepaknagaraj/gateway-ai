@@ -1,0 +1,38 @@
+name: Free plan changed
+description: A provider's free plan is different from what Gateway says
+title: "[Free tier] "
+labels: [free-tier]
+body:
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+    validations:
+      required: true
+  - type: dropdown
+    id: change
+    attributes:
+      label: What changed?
+      options:
+        - Limit went down
+        - Limit went up
+        - Free plan ended
+        - New free models
+        - A model is no longer free
+        - New requirement (card, phone, deposit, region)
+        - A provider not listed has a free plan
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Official source
+      description: A page on the provider's own website. Social posts and lists are not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: quote
+    attributes:
+      label: The sentence that shows the change, and the date you read it
+    validations:
+      required: true

@@ -1,0 +1,56 @@
+name: Install check
+
+# The release run tests Linux. This covers the other systems and the container, when packaging changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: ["bin/**", "scripts/**", "Dockerfile", "api/package*.json", "ui/package*.json", ".github/workflows/install-check.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: npm package (${{ matrix.os }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node scripts/pack.mjs
+      - name: Install, start, check and stop
+        env:
+          GATEWAY_HOME: ${{ runner.temp }}/gateway-home
+        run: |
+          npm install -g ./release/gateway-ai-*.tgz
+          gateway-ai --no-open --port 3210 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3210/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:3210/health || { cat server.log; exit 1; }
+          gateway-ai stop
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t gateway-ai:check .
+      - name: Start and check
+        run: |
+          docker run -d --name gateway -p 3000:3000 -e ADMIN_TOKEN=only-for-this-check gateway-ai:check
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:3000/health || { docker logs gateway; exit 1; }
