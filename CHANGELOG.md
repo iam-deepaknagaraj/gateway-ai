@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.1 (2026-12-16)
+
+- Releases are now published to npm from GitHub. The app itself is unchanged.
+
 ## 1.0.0 (2026-12-16)
 
 First release under the name Gateway.

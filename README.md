@@ -12,7 +12,7 @@
 A local AI gateway that puts your API keys, subscriptions and free tiers behind **one OpenAI-compatible endpoint**,<br>
 and moves to another model by itself when one is busy.
 
-![Version](https://img.shields.io/badge/version-1.0.0-8250fb)
+![Version](https://img.shields.io/badge/version-1.0.1-8250fb)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Providers](https://img.shields.io/badge/providers-109-f94ba8)
 ![Tests](https://img.shields.io/badge/tests-275%20passing-2ea44f)
