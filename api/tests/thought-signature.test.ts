@@ -13,6 +13,8 @@ describe("Gemini tool history", () => {
     expect(out[0]).toEqual(messages[0]);
     expect(out[1].tool_calls.map((t: any) => t.extra_content.google.thought_signature)).toEqual(["skip_thought_signature_validator", "real"]);
     expect(signToolCalls("https://api.groq.com/openai/v1", messages)).toEqual({});
+    for (const other of ["https://generativelanguage.googleapis.com.example.com/v1", "https://example.com/generativelanguage.googleapis.com", "not an address"])
+      expect(signToolCalls(other, messages), other).toEqual({});
   });
 
   it("gives Workers AI an empty string where a tool-calling turn had no content", () => {

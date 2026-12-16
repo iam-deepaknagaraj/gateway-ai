@@ -26,7 +26,8 @@ function cleanImages(body: Record<string, unknown>) {
  * editors that drop the extra field, have none; Google documents this stand-in for exactly that case.
  */
 export function signToolCalls(baseUrl: string, messages: unknown) {
-  if (!baseUrl.includes("generativelanguage.googleapis.com") || !Array.isArray(messages)) return {};
+  // by host name: the same text elsewhere in an address is not Google
+  if (URL.parse(baseUrl)?.hostname !== "generativelanguage.googleapis.com" || !Array.isArray(messages)) return {};
   return {
     messages: messages.map((m: any) =>
       Array.isArray(m?.tool_calls)

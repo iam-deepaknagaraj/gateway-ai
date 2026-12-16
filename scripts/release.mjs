@@ -49,8 +49,10 @@ execFileSync(process.execPath, [join(root, "scripts/version.mjs"), version], { s
 
 // fill in the section version.mjs started; one already written by hand is left as it is
 const file = join(root, "CHANGELOG.md");
-const heading = new RegExp(`(## ${version.replaceAll(".", "\\.")} \\([^)]*\\)\\r?\\n\\r?\\n)- (\\r?\\n)`);
-writeFileSync(file, readFileSync(file, "utf8").replace(heading, (_, start, end) => `${start}${list}${end}`));
+const log = readFileSync(file, "utf8");
+const at = log.indexOf(`## ${version} (`); // plain text search: the version may come from the command line
+const section = log.slice(at).replace(/^([^\n]*\n\r?\n)- (\r?\n)/, (_, start, end) => `${start}${list}${end}`);
+if (at >= 0) writeFileSync(file, log.slice(0, at) + section);
 
 if (notesFile)
   writeFileSync(
