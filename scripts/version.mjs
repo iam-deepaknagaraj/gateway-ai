@@ -15,8 +15,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
 const write = (file, text) => writeFileSync(join(root, file), text);
 const BADGE = /(badge\/version-)([0-9]+\.[0-9]+\.[0-9]+)(-)/;
-// the landing page is its own project next to this folder; it is included when it is there
-const DIRS = ["api", "ui", ...(existsSync(join(root, "../gateway-landing/package.json")) ? ["../gateway-landing"] : [])];
+// the landing page is its own project next to this folder: setting a version by hand includes it when it is there,
+// but releases made on GitHub can't reach it, so checking does not look at it
+const DIRS = ["api", "ui", ...(process.argv[2] && existsSync(join(root, "../gateway-landing/package.json")) ? ["../gateway-landing"] : [])];
 const PACKAGES = DIRS.flatMap((dir) => [`${dir}/package.json`, `${dir}/package-lock.json`]);
 
 const next = process.argv[2];

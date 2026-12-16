@@ -1,6 +1,7 @@
 name: Release
 
-# Pull requests are checked. A merge into main is checked, then published to npm when its version is new.
+# Pull requests are checked. Every push to main is checked, then released: the next version number, npm,
+# a GitHub release, the GitHub package and the container image.
 on:
   pull_request:
     branches: [main]
@@ -57,38 +58,99 @@ jobs:
           "$gateway" stop
 
   publish:
-    name: Publish to npm
+    name: Release and publish
     needs: check
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write # the version commit, the tag and the release
+      packages: write # GitHub Packages
       id-token: write # npm trusted publishing, and the signed record of where the package was built
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the changelog is written from the commits since the last tag
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Is this version new?
+      - name: Choose the version
         id: version
-        run: |
-          version="$(node -p "require('./api/package.json').version")"
-          if [ -n "$(npm view "gateway-ai@$version" version 2>/dev/null)" ]; then
-            echo "::notice::gateway-ai $version is already on npm. To release, raise the version with: node scripts/version.mjs <number>"
-          else
-            echo "new=$version" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/release.mjs --notes "$RUNNER_TEMP/notes.md"
       - name: Build the package
-        if: steps.version.outputs.new
         run: node scripts/pack.mjs
       # Sign-in is npm trusted publishing (set up on npmjs.com, no secret). An NPM_TOKEN secret also works.
-      - name: Publish
-        if: steps.version.outputs.new
+      - name: Publish to npm
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          VERSION: ${{ steps.version.outputs.new }}
         run: |
           if [ -n "$NPM_TOKEN" ]; then echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> "$HOME/.npmrc"; fi
-          case "$VERSION" in *-*) tag=next ;; *) tag=latest ;; esac
-          npm publish ./release --provenance --access public --tag "$tag"
+          npm publish ./release --provenance --access public
+      - name: Commit the version and create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          target="$GITHUB_SHA"
+          if ! git diff --quiet; then
+            git commit -qam "Release $VERSION [skip ci]"
+            if git push origin HEAD:main; then
+              target="$(git rev-parse HEAD)"
+            else
+              # main moved while this ran: put the version on top of it
+              git fetch -q origin main
+              git checkout -q -B release origin/main
+              node scripts/release.mjs "$VERSION"
+              git commit -qam "Release $VERSION [skip ci]"
+              git push origin HEAD:main
+            fi
+          fi
+          gh release create "v$VERSION" --target "$target" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" release/*.tgz
+      - name: Publish to GitHub Packages
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          # GitHub's registry only takes names under the account
+          (cd release && npm pkg set name="@${GITHUB_REPOSITORY_OWNER}/gateway-ai" && npm pkg delete publishConfig)
+          echo "//npm.pkg.github.com/:_authToken=${TOKEN}" >> "$HOME/.npmrc"
+          npm publish ./release --registry=https://npm.pkg.github.com
+
+  docker:
+    name: Container image
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: ${{ needs.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/version.mjs "$VERSION"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.licenses=MIT
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

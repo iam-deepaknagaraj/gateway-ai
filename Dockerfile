@@ -3,14 +3,14 @@
 #   docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v ai-routes-data:/data ai-routes
 # Or, easier: copy .env.example to .env, set ADMIN_TOKEN, then `docker compose up -d --build`.
 
-FROM node:22-alpine AS ui
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
 WORKDIR /ui
 COPY ui/package*.json ./
 RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-FROM node:22-alpine AS api
+FROM --platform=$BUILDPLATFORM node:22-alpine AS api
 WORKDIR /api
 COPY api/package*.json ./
 RUN npm ci
