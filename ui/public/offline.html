@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070a2b" />
+    <title>Offline · Gateway</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body { min-height: 100svh; display: grid; place-items: center; padding: 24px; background: #070a2b; color: #eef0ff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; }
+      body::before { content: ""; position: fixed; inset: 0; background-image: linear-gradient(to right, rgba(150, 130, 255, 0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(150, 130, 255, 0.09) 1px, transparent 1px); background-size: 44px 44px; -webkit-mask-image: radial-gradient(100% 80% at 50% 40%, black, transparent); mask-image: radial-gradient(100% 80% at 50% 40%, black, transparent); }
+      body::after { content: ""; position: fixed; inset: 0; background: radial-gradient(40rem 24rem at 50% 30%, rgba(130, 80, 251, 0.26), transparent 70%), radial-gradient(32rem 20rem at 80% 90%, rgba(249, 75, 168, 0.16), transparent 70%); }
+      main { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 26rem; padding: 36px 28px; border: 1px solid rgba(160, 140, 255, 0.22); border-radius: 20px; background: rgba(18, 22, 66, 0.72); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 30px 80px -30px rgba(130, 80, 251, 0.6); }
+      svg { width: 150px; height: auto; fill: none; stroke: url(#g); stroke-linecap: round; }
+      .in { animation: blink 1.6s ease-in-out infinite; }
+      .out { stroke-dasharray: 46 60; opacity: 0.45; }
+      h1 { font-size: 1.6rem; letter-spacing: -0.02em; }
+      p { color: #aab0dd; font-size: 0.93rem; line-height: 1.55; }
+      a { margin-top: 8px; padding: 10px 22px; border-radius: 10px; background: linear-gradient(110deg, #6d28d9, #c0177f); color: #fff; font-size: 0.92rem; font-weight: 600; text-decoration: none; }
+      a:focus-visible { outline: 3px solid #a78bfa; outline-offset: 2px; }
+      small { color: #7f86bd; font-size: 0.75rem; }
+      @keyframes blink { 50% { opacity: 0.3; } }
+      @media (prefers-reduced-motion: reduce) { .in { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="135 410 990 415" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="400" x2="900" y1="0" y2="0">
+            <stop offset="0" stop-color="#8250fb" />
+            <stop offset="1" stop-color="#f94ba8" />
+          </linearGradient>
+        </defs>
+        <path class="in" stroke-width="52" d="M168 540H305C365 540 385 603 455 603M168 647H470M168 754H305C365 754 385 694 455 694" />
+        <path stroke-width="68" d="M476 782V613A163 163 0 0 1 802 613V782" />
+        <path class="out" stroke-width="52" d="M803 651H1088" />
+      </svg>
+      <h1>You are offline</h1>
+      <p>Gateway can't be reached. Check your connection and that the app is running, then try again.</p>
+      <a href="">Try again</a>
+      <small>This page comes back by itself once it is reachable.</small>
+    </main>
+    <script>
+      setInterval(() => fetch("/manifest.webmanifest", { cache: "no-store" }).then((r) => r.ok && location.reload()).catch(() => {}), 4000)
+    </script>
+  </body>
+</html>

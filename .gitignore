@@ -1,0 +1,31 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# Local database and encryption key: never commit these
+api/data/
+data/
+*.key
+
+# Test scratch
+api/tests/.tmp-ui/
+.DS_Store
+
+# Database backups, exports and dumps: they can hold provider keys
+api/data*/
+backups/
+ai-routes-*.json
+*.bak
+*.dump
+*.sqlite*
+*.db
+
+# Logs, certificates and local tool settings
+*.log
+*.pem
+*.pfx
+*.p12
+.claude/
+.wrangler/

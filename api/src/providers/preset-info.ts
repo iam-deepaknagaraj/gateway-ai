@@ -1,0 +1,157 @@
+// Human-readable details for each preset: what the provider is, its website, and where to get an API key.
+export interface PresetInfo {
+  description: string;
+  website: string;
+  /** Page where you create an API key (omitted for no-auth providers). */
+  keyUrl?: string;
+  /** What the account needs before its models will answer, when a key alone isn't enough. */
+  setup?: string;
+}
+
+export const PRESET_INFO: Record<string, PresetInfo> = {
+  "cloudflare-aig": { description: "Cloudflare's gateway that sits in front of many model providers, adding caching, rate limiting, logging and fallback. One endpoint reaches OpenAI, Anthropic, Workers AI, Gemini, Groq and more.", website: "https://developers.cloudflare.com/ai-gateway/", keyUrl: "https://dash.cloudflare.com/profile/api-tokens" },
+  "cloudflare-workers": { description: "Run open-weight models (Llama, Qwen, Gemma, Mistral, gpt-oss) on Cloudflare's global network. The free plan includes 10,000 neurons per day.", website: "https://developers.cloudflare.com/workers-ai/", keyUrl: "https://dash.cloudflare.com/profile/api-tokens" },
+  openai: { description: "Maker of the GPT and o-series models, plus image, speech and embedding models. The reference API most tools are built against.", website: "https://openai.com/api/", keyUrl: "https://platform.openai.com/api-keys" },
+  anthropic: { description: "Maker of the Claude models, known for strong coding, long context and careful instruction following. Uses its own Messages API, which the gateway translates to OpenAI format.", website: "https://www.anthropic.com/api", keyUrl: "https://console.anthropic.com/settings/keys" },
+  gemini: { description: "Google's Gemini models through Google AI Studio, with long context windows, image input and a generous free tier.", website: "https://ai.google.dev/", keyUrl: "https://aistudio.google.com/apikey" },
+  mistral: { description: "French AI lab offering Mistral Large, Medium and Small, Pixtral vision and open-weight models. Has a free experimentation tier.", website: "https://mistral.ai/", keyUrl: "https://console.mistral.ai/api-keys", setup: "Choose a plan in the Mistral console first (the free experimentation tier counts). Without one, models answer \"You need a subscription\"." },
+  xai: { description: "xAI's Grok models, with real-time knowledge and long context.", website: "https://x.ai/api", keyUrl: "https://console.x.ai/" },
+  deepseek: { description: "DeepSeek's chat and reasoning models, known for very low prices and strong coding and maths.", website: "https://www.deepseek.com/", keyUrl: "https://platform.deepseek.com/api_keys" },
+  cohere: { description: "Enterprise-focused Command models for chat, retrieval and tool use, plus embeddings and rerankers. A free trial key is available.", website: "https://cohere.com/", keyUrl: "https://dashboard.cohere.com/api-keys" },
+  perplexity: { description: "Sonar models that search the web and answer with citations, useful when answers must be current.", website: "https://www.perplexity.ai/hub/api", keyUrl: "https://www.perplexity.ai/settings/api" },
+  moonshot: { description: "Moonshot AI's Kimi models, strong at long context, agentic tasks and coding.", website: "https://www.moonshot.ai/", keyUrl: "https://platform.moonshot.ai/console/api-keys" },
+  zai: { description: "Z.ai (Zhipu) international platform for the GLM family of models, including coding-focused plans.", website: "https://z.ai/", keyUrl: "https://z.ai/manage-apikey/apikey-list", setup: "The account needs a balance or a resource package. Without one, models answer \"Insufficient balance or no resource package\"." },
+  qwen: { description: "Alibaba Cloud Model Studio (DashScope), serving the Qwen family of chat, coding and vision models. International endpoint.", website: "https://www.alibabacloud.com/en/solutions/generative-ai/qwen", keyUrl: "https://bailian.console.alibabacloud.com/?apiKey=1" },
+  zhipu: { description: "Zhipu AI's BigModel platform for the GLM models, with free flash models and strong Chinese-language support.", website: "https://open.bigmodel.cn/", keyUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys" },
+  minimax: { description: "MiniMax's text models with very long context windows and agent-oriented abilities.", website: "https://www.minimax.io/", keyUrl: "https://platform.minimax.io/user-center/basic-information/interface-key" },
+  groq: { description: "Ultra-fast inference on custom LPU chips for open models like Llama, gpt-oss and Qwen. A free tier with per-model daily limits.", website: "https://groq.com/", keyUrl: "https://console.groq.com/keys" },
+  cerebras: { description: "Wafer-scale hardware that serves open models at extremely high speed. The free tier gives about a million tokens a day.", website: "https://www.cerebras.ai/inference", keyUrl: "https://cloud.cerebras.ai/platform" },
+  sambanova: { description: "SambaNova Cloud serves large open models such as Llama and DeepSeek quickly on its own chips, with a free tier.", website: "https://sambanova.ai/", keyUrl: "https://cloud.sambanova.ai/apis" },
+  together: { description: "Serverless and dedicated inference for a wide range of open models, plus fine-tuning.", website: "https://www.together.ai/", keyUrl: "https://api.together.ai/settings/api-keys" },
+  fireworks: { description: "Fast, production-grade inference for open models with function calling, JSON mode and fine-tuning.", website: "https://fireworks.ai/", keyUrl: "https://fireworks.ai/account/api-keys" },
+  deepinfra: { description: "Pay-per-token hosting for hundreds of open models at low prices, including vision and embedding models.", website: "https://deepinfra.com/", keyUrl: "https://deepinfra.com/dash/api_keys" },
+  hyperbolic: { description: "GPU marketplace with inexpensive API access to open text, image and audio models.", website: "https://hyperbolic.xyz/", keyUrl: "https://app.hyperbolic.xyz/settings" },
+  nebius: { description: "Nebius AI Studio (Token Factory) hosts open models on European GPU infrastructure at competitive prices.", website: "https://nebius.com/ai-studio", keyUrl: "https://studio.nebius.com/settings/api-keys" },
+  novita: { description: "Affordable inference for open LLMs, image and video models, with a pay-as-you-go model.", website: "https://novita.ai/", keyUrl: "https://novita.ai/settings/key-management" },
+  siliconflow: { description: "Chinese inference platform with a large catalogue of open models, including several permanently free ones.", website: "https://www.siliconflow.com/", keyUrl: "https://cloud.siliconflow.com/account/ak", setup: "The account needs a balance before chat models answer. Without one you see \"account balance is insufficient\", even for models listed as free here." },
+  nvidia: { description: "NVIDIA NIM hosts 70+ open and partner models on build.nvidia.com with a free developer key and no card needed.", website: "https://build.nvidia.com/", keyUrl: "https://build.nvidia.com/settings/api-keys" },
+  huggingface: { description: "Hugging Face Inference Providers routes one token to many serving partners for open models. Free accounts get a small monthly credit.", website: "https://huggingface.co/docs/inference-providers", keyUrl: "https://huggingface.co/settings/tokens", setup: "Models need available credit. If they answer \"Purchase pre-paid credits\", buy credits or subscribe to PRO." },
+  ollamacloud: { description: "Ollama's hosted service for running large open models (gpt-oss, DeepSeek, Qwen, GLM) without local hardware. Free tier with light usage.", website: "https://ollama.com/cloud", keyUrl: "https://ollama.com/settings/keys", setup: "Most cloud models need usage credits or a subscription. Without them they answer \"Add usage credits or subscribe\"." },
+  scaleway: { description: "European cloud's Generative APIs: open models hosted in EU data centres, with a free token allowance for new accounts.", website: "https://www.scaleway.com/en/generative-apis/", keyUrl: "https://console.scaleway.com/iam/api-keys" },
+  chutes: { description: "Decentralised GPU network serving open models, many inside trusted execution environments (TEE).", website: "https://chutes.ai/", keyUrl: "https://chutes.ai/app/api" },
+  parasail: { description: "On-demand open-weight model hosting with dedicated and serverless options.", website: "https://www.parasail.io/", keyUrl: "https://www.saas.parasail.io/keys" },
+  friendli: { description: "FriendliAI serves open models on serverless endpoints with an optimised inference engine.", website: "https://friendli.ai/", keyUrl: "https://friendli.ai/suite/setting/tokens" },
+  inferencenet: { description: "Low-cost open model inference with batch and real-time options.", website: "https://inference.net/", keyUrl: "https://inference.net/dashboard/api-keys" },
+  gmi: { description: "GMI Cloud provides GPU infrastructure and an inference API for open and proprietary models.", website: "https://www.gmicloud.ai/", keyUrl: "https://console.gmicloud.ai/" },
+  nscale: { description: "Nscale is a European GPU cloud with serverless inference for open models and new-user credits.", website: "https://www.nscale.com/", keyUrl: "https://console.nscale.com/" },
+  baseten: { description: "Baseten Model APIs host popular open models on production inference infrastructure.", website: "https://www.baseten.co/", keyUrl: "https://app.baseten.co/settings/api_keys" },
+  atlascloud: { description: "Atlas Cloud offers open and frontier models, plus image and video generation, behind a single API.", website: "https://www.atlascloud.ai/", keyUrl: "https://console.atlascloud.ai/" },
+  venice: { description: "Privacy-focused AI that doesn't log prompts and offers uncensored open models.", website: "https://venice.ai/", keyUrl: "https://venice.ai/settings/api" },
+  mancer: { description: "Hosts open models tuned for creative writing and roleplay, with generous context.", website: "https://mancer.tech/", keyUrl: "https://mancer.tech/" },
+  sarvam: { description: "Indian AI lab with models built for Indic languages and local use cases.", website: "https://www.sarvam.ai/", keyUrl: "https://dashboard.sarvam.ai/" },
+  inception: { description: "Mercury diffusion language models that generate text in parallel, giving very fast responses.", website: "https://www.inceptionlabs.ai/", keyUrl: "https://platform.inceptionlabs.ai/" },
+  longcat: { description: "Meituan's LongCat models, with a large free daily token allowance during public beta.", website: "https://longcat.chat/", keyUrl: "https://longcat.chat/platform/api_keys" },
+  publicai: { description: "Non-profit community inference for sovereign and multilingual open models, rate-limited but free.", website: "https://publicai.co/", keyUrl: "https://platform.publicai.co/" },
+  bazaarlink: { description: "Aggregator with a permanent free tier; its auto:free model routes to whichever free model is available.", website: "https://bazaarlink.ai/", keyUrl: "https://bazaarlink.ai/" },
+  hackclub: { description: "Free AI access for Hack Club members (teen hackers), exposing hundreds of models through one proxy.", website: "https://ai.hackclub.com/", keyUrl: "https://ai.hackclub.com/" },
+  inclusionai: { description: "Ant Group's Ling and Ring models, with a free daily token allowance on the developer portal.", website: "https://developer.ant-ling.com/", keyUrl: "https://developer.ant-ling.com/" },
+  reka: { description: "Reka's API for its multimodal models and several open ones. Prepaid: add credit before the key can make requests.", website: "https://reka.ai/", keyUrl: "https://developer.reka.ai/keys", setup: "Prepaid: add credit at developer.reka.ai before using the key. A key on an empty account can be refused." },
+  arcee: { description: "Arcee AI's Trinity open models, also available free through OpenRouter's :free tier.", website: "https://www.arcee.ai/", keyUrl: "https://chat.arcee.ai/" },
+  hunyuan: { description: "Tencent's Hunyuan models; hunyuan-lite is permanently free with limited concurrency.", website: "https://hunyuan.tencent.com/", keyUrl: "https://console.cloud.tencent.com/hunyuan/api-key" },
+  meta: { description: "Meta's official Model API, serving the Muse family through an OpenAI-compatible endpoint. Paid, billed per token. Replaces the old Llama API address.", website: "https://dev.meta.ai/", keyUrl: "https://dev.meta.ai/", setup: "Paid, billed per token. Use a Model API key (starts with LLM_) from dev.meta.ai; old Llama API keys don't apply to this address." },
+  modelscope: { description: "Alibaba's open model hub (the Chinese Hugging Face), with free daily API quota on popular open models.", website: "https://modelscope.cn/", keyUrl: "https://modelscope.cn/my/myaccesstoken" },
+  giteeai: { description: "Gitee AI is a Chinese open-model host with a large catalogue and several free models.", website: "https://ai.gitee.com/", keyUrl: "https://ai.gitee.com/dashboard/settings/tokens" },
+  nous: { description: "Nous Research's portal for Hermes and many other models, with a small monthly free credit.", website: "https://portal.nousresearch.com/", keyUrl: "https://portal.nousresearch.com/" },
+  arliai: { description: "ArliAI hosts open and roleplay models with a free plan and flat-rate subscriptions.", website: "https://www.arliai.com/", keyUrl: "https://www.arliai.com/account" },
+  codestral: { description: "Mistral's Codestral code models on a dedicated endpoint with a free key for coding use.", website: "https://mistral.ai/news/codestral", keyUrl: "https://console.mistral.ai/codestral" },
+  aihubmix: { description: "Gateway to 600+ models from many vendors with one key, including some free models.", website: "https://aihubmix.com/", keyUrl: "https://aihubmix.com/token" },
+  morph: { description: "Fast models specialised in applying code edits, with a free tier of 200 requests a month.", website: "https://morphllm.com/", keyUrl: "https://morphllm.com/dashboard" },
+  spark: { description: "iFlytek's Spark models; Spark Lite is permanently free with a rate limit. Use the APIPassword as the key.", website: "https://xinghuo.xfyun.cn/", keyUrl: "https://console.xfyun.cn/services/cbm" },
+  cortecs: { description: "European inference router that picks compliant providers, with GDPR-friendly routing.", website: "https://cortecs.ai/", keyUrl: "https://cortecs.ai/userArea/apiKeys" },
+  ionet: { description: "io.net Intelligence serves open models on a decentralised GPU network.", website: "https://io.net/intelligence", keyUrl: "https://ai.io.net/ai/api-keys" },
+  moark: { description: "International endpoint of Gitee AI with open and Chinese models.", website: "https://moark.ai/", keyUrl: "https://moark.ai/" },
+  cloudrift: { description: "Low-cost GPU cloud with a simple inference API for open models.", website: "https://www.cloudrift.ai/", keyUrl: "https://www.cloudrift.ai/" },
+  openrouter: { description: "Marketplace API routing to hundreds of models from every major vendor, with unified billing. Models ending :free cost nothing.", website: "https://openrouter.ai/", keyUrl: "https://openrouter.ai/settings/keys" },
+  opencode: { description: "OpenCode Zen is a curated set of models tested for coding agents, including some free ones.", website: "https://opencode.ai/zen", keyUrl: "https://opencode.ai/auth" },
+  zenmux: { description: "One key for many providers, with automatic fallback and some free models.", website: "https://zenmux.ai/", keyUrl: "https://zenmux.ai/settings/keys" },
+  electronhub: { description: "Hundreds of models behind one key, including free ones, aimed at developers and hobbyists.", website: "https://electronhub.ai/", keyUrl: "https://playground.electronhub.ai/console" },
+  aimlapi: { description: "A single API for 1,500+ models: chat, image, video and audio.", website: "https://aimlapi.com/", keyUrl: "https://aimlapi.com/app/keys" },
+  glama: { description: "Gateway over many model providers, from the team behind the Glama MCP directory.", website: "https://glama.ai/gateway", keyUrl: "https://glama.ai/settings/gateway/api-keys" },
+  requesty: { description: "LLM router with automatic fallbacks, caching and cost analytics.", website: "https://www.requesty.ai/", keyUrl: "https://app.requesty.ai/api-keys" },
+  helicone: { description: "AI gateway from Helicone with built-in observability, caching and provider fallback.", website: "https://www.helicone.ai/", keyUrl: "https://us.helicone.ai/settings/api-keys" },
+  vercel: { description: "Vercel's AI Gateway: one endpoint and key for hundreds of models with fallback and spend tracking.", website: "https://vercel.com/ai-gateway", keyUrl: "https://vercel.com/dashboard/ai-gateway", setup: "Vercel's free credit works only after you add a credit card in the Vercel dashboard under AI Gateway. Without one, models answer HTTP 403." },
+  pollinations: { description: "Free, open-source generative AI platform for text, image and audio with no signup. Heavily rate-limited and sometimes flaky.", website: "https://pollinations.ai/" },
+  kilo: { description: "Free gateway from the Kilo Code project. Works anonymously; some models are free, others need an account.", website: "https://kilo.ai/" },
+  ovhcloud: { description: "OVHcloud AI Endpoints: European-hosted open models that can be tried anonymously, at about 2 requests per minute per IP.", website: "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/" },
+  aihorde: { description: "Community-run volunteer network where people donate GPU time. Free and anonymous, but queued, so replies can be slow.", website: "https://aihorde.net/" },
+  apillmfree: { description: "A free anonymous OpenAI-compatible endpoint exposing a single shared model. Treat it as best effort.", website: "https://apillmfree.com/" },
+  poe: { description: "Quora's Poe exposes around 280 models and community bots through one OpenAI-compatible key. Usage is paid from your Poe points, and free accounts get a daily allowance.", website: "https://poe.com/api", keyUrl: "https://poe.com/api_key" },
+  cline: { description: "The gateway behind the Cline coding agent, offering several free models and paid frontier models on one account.", website: "https://cline.bot/", keyUrl: "https://app.cline.bot/" },
+  cometapi: { description: "An aggregator with 500+ models from many vendors on one key, with a small free starter credit.", website: "https://www.cometapi.com/", keyUrl: "https://api.cometapi.com/console/token" },
+  ai302: { description: "302.AI is a pay-per-use aggregator of 300+ models for chat, image, video and search.", website: "https://302.ai/", keyUrl: "https://dash.302.ai/apis/list" },
+  upstage: { description: "Upstage's Solar models, strong at document understanding and Korean/English, with a free starter credit.", website: "https://www.upstage.ai/", keyUrl: "https://console.upstage.ai/api-keys" },
+  writer: { description: "Writer's Palmyra models, built for enterprise writing, finance and healthcare tasks with strong guardrails.", website: "https://writer.com/", keyUrl: "https://app.writer.com/aistudio" },
+  krutrim: { description: "Ola Krutrim's cloud serving Indic-language and open models, with a free usage tier.", website: "https://cloud.olakrutrim.com/", keyUrl: "https://cloud.olakrutrim.com/console/inference-service" },
+  doubao: { description: "ByteDance's Doubao models on Volcengine Ark, strong in Chinese and multimodal tasks, with a welcome token quota per model.", website: "https://www.volcengine.com/product/doubao", keyUrl: "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey" },
+  stepfun: { description: "StepFun's Step models with long context, reasoning and vision capabilities.", website: "https://platform.stepfun.com/", keyUrl: "https://platform.stepfun.com/interface-key" },
+  xiaomi: { description: "Xiaomi's MiMo family of open reasoning and coding models.", website: "https://mimo.xiaomi.com/", keyUrl: "https://platform.xiaomimimo.com/" },
+  baichuan: { description: "Baichuan Inc.'s Chinese-language models for chat, knowledge and healthcare use cases; new accounts get a trial credit.", website: "https://platform.baichuan-ai.com/", keyUrl: "https://platform.baichuan-ai.com/console/apikey" },
+  berget: { description: "Sovereign, EU-hosted inference of open models from Sweden, with a focus on privacy and GDPR.", website: "https://berget.ai/", keyUrl: "https://console.berget.ai/" },
+  synthetic: { description: "Subscription access to open coding and reasoning models with privacy by default and no prompt training.", website: "https://synthetic.new/", keyUrl: "https://synthetic.new/user-settings/api" },
+  llm7: { description: "LLM7.io offers a free OpenAI-compatible endpoint. Works with a free token; many models need one.", website: "https://llm7.io/", keyUrl: "https://token.llm7.io/" },
+  ollama: { description: "Ollama runs open models such as Llama, Qwen and Gemma on your own computer, with an OpenAI-compatible server. Free and private.", website: "https://ollama.com/" },
+  lmstudio: { description: "LM Studio is a desktop app for downloading and running open models locally, with a built-in OpenAI-compatible server.", website: "https://lmstudio.ai/" },
+  llamacpp: { description: "llama.cpp is the open-source engine behind many local apps; its llama-server exposes an OpenAI-compatible API for GGUF models.", website: "https://github.com/ggml-org/llama.cpp" },
+  vllm: { description: "vLLM is a fast open-source inference server for GPUs that speaks the OpenAI API. Good for self-hosting larger models.", website: "https://docs.vllm.ai/" },
+  localai: { description: "LocalAI is an open-source, self-hosted drop-in replacement for the OpenAI API that runs models on ordinary hardware.", website: "https://localai.io/" },
+  jan: { description: "Jan is an open-source desktop app that runs models offline and can serve them through a local OpenAI-compatible API.", website: "https://jan.ai/" },
+  llmgateway: { description: "LLM Gateway is a unified OpenAI-compatible API over hundreds of models from many labs, with usage analytics and a few free models.", website: "https://llmgateway.io/", keyUrl: "https://llmgateway.io/dashboard", setup: "Most models need credits, or your own key for that lab added in the LLM Gateway dashboard. Otherwise they answer \"No API key set for provider\"." },
+  navy: { description: "Navy AI is an aggregator that exposes frontier and open models, including some free ones, behind one OpenAI-compatible key.", website: "https://api.navy/", keyUrl: "https://api.navy/" },
+  llmapi: { description: "LLMAPI gives one OpenAI-compatible key for hundreds of models from OpenAI, Anthropic, Google, MiniMax and open-weight labs.", website: "https://llmapi.ai/", keyUrl: "https://llmapi.ai/dashboard" },
+  nanogpt: { description: "NanoGPT is a pay-as-you-go gateway to hundreds of text and image models with no subscription and privacy-focused billing.", website: "https://nano-gpt.com/", keyUrl: "https://nano-gpt.com/api" },
+  neuralwatt: { description: "Neuralwatt serves open models with pricing based on the energy used, through an OpenAI-compatible API.", website: "https://neuralwatt.com/", keyUrl: "https://portal.neuralwatt.com/" },
+  vultr: { description: "Vultr Cloud Inference runs open models serverlessly on Vultr's GPUs and bills per token through an OpenAI-compatible API.", website: "https://www.vultr.com/products/cloud-inference/", keyUrl: "https://my.vultr.com/" },
+  sealion: { description: "SEA-LION from AI Singapore is a family of open models tuned for Southeast Asian languages, available with a free API key.", website: "https://sea-lion.ai/", keyUrl: "https://playground.sea-lion.ai/key-manager" },
+  qianfan: { description: "Baidu Qianfan is Baidu's model platform with the ERNIE family and many open models behind an OpenAI-compatible API.", website: "https://qianfan.cloud.baidu.com/", keyUrl: "https://console.bce.baidu.com/qianfan/ais/console/apiKey" },
+  infini: { description: "Infini-AI is a Chinese model-as-a-service platform hosting open models such as DeepSeek and Qwen with a starter allowance.", website: "https://cloud.infini-ai.com/", keyUrl: "https://cloud.infini-ai.com/genstudio/apikey" },
+  siray: { description: "Siray offers one API for text, image and video generation models from many labs.", website: "https://siray.ai/", keyUrl: "https://siray.ai/" },
+  agentrouter: { description: "AgentRouter is a gateway aimed at coding agents, giving access to strong coding models with signup credits.", website: "https://agentrouter.org/", keyUrl: "https://agentrouter.org/console/token" },
+  bytez: { description: "Bytez hosts a very large catalog of open models and exposes them through an OpenAI-compatible endpoint with a free tier.", website: "https://bytez.com/", keyUrl: "https://bytez.com/api" },
+  ai21: { description: "AI21 Labs builds the Jamba family of long-context hybrid models, available through its API with free trial credits.", website: "https://www.ai21.com/", keyUrl: "https://studio.ai21.com/account/api-key" },
+};
+
+/* ───────── catalog metadata: popularity, recency and what each provider offers ───────── */
+
+export type Capability = "text" | "reasoning" | "vision" | "image" | "video";
+export interface PresetMeta {
+  popular: boolean;
+  /** Date the preset joined the catalog (ISO). "Latest" shows the recent ones. */
+  added: string;
+  /** What the provider typically offers. Everyone has text; this is a guide, check the provider for exact models. */
+  caps: Capability[];
+}
+
+const list = (s: string) => s.trim().split(/\s+/);
+const POPULAR = new Set(list("openai anthropic gemini mistral xai deepseek groq cerebras together fireworks openrouter nvidia huggingface github cohere perplexity sambanova qwen moonshot cloudflare-workers ollamacloud zai"));
+const REASONING = new Set(list(`poe cline cometapi ai302 stepfun xiaomi doubao synthetic berget openai anthropic gemini deepseek xai qwen zai moonshot minimax groq cerebras sambanova together fireworks deepinfra nebius novita siliconflow nvidia huggingface github ollamacloud openrouter opencode zenmux electronhub aimlapi vercel kilo ovhcloud scaleway chutes parasail friendli nscale baseten atlascloud venice hunyuan longcat inclusionai nous modelscope giteeai moark cloudflare-workers cloudflare-aig hyperbolic requesty helicone glama aihubmix cortecs ionet zhipu arcee meta llm7 pollinations mistral cohere perplexity bazaarlink gmi hackclub cloudrift sarvam reka`));
+const VISION = new Set(list(`poe cline cometapi ai302 stepfun doubao upstage openai anthropic gemini mistral xai qwen zai moonshot minimax together fireworks deepinfra nebius novita siliconflow nvidia huggingface github ollamacloud openrouter opencode zenmux electronhub aimlapi vercel kilo ovhcloud scaleway chutes parasail friendli nscale atlascloud venice hunyuan nous modelscope giteeai moark cloudflare-workers cloudflare-aig hyperbolic requesty helicone glama aihubmix cortecs ionet zhipu meta groq sambanova reka pollinations llm7 cohere bazaarlink hackclub gmi baseten cloudrift`));
+const IMAGE = new Set(list(`poe cometapi ai302 doubao openai gemini xai together fireworks deepinfra novita siliconflow nvidia huggingface openrouter zenmux electronhub aimlapi vercel atlascloud venice hyperbolic cloudflare-workers cloudflare-aig pollinations aihorde zhipu minimax qwen modelscope giteeai moark aihubmix nscale nebius ovhcloud chutes`));
+const VIDEO = new Set(list(`poe cometapi ai302 doubao openai gemini minimax zhipu qwen novita atlascloud aimlapi electronhub siliconflow together pollinations huggingface giteeai moark zenmux vercel openrouter venice chutes aihubmix`));
+
+const ADDED: Record<string, string> = {};
+for (const id of list("ollama lmstudio llamacpp vllm localai jan")) ADDED[id] = "2026-12-16";
+for (const id of list("llmgateway navy llmapi nanogpt neuralwatt vultr sealion qianfan infini siray agentrouter bytez ai21")) ADDED[id] = "2026-12-16";
+for (const id of list("poe cline cometapi ai302 upstage writer krutrim doubao stepfun xiaomi baichuan berget synthetic")) ADDED[id] = "2026-12-16";
+for (const id of list("modelscope giteeai nous arliai codestral aihubmix morph spark cortecs ionet moark cloudrift")) ADDED[id] = "2026-12-16";
+for (const id of list("meta longcat publicai bazaarlink hackclub inclusionai reka arcee hunyuan")) ADDED[id] = "2026-12-15";
+for (const id of list("ollamacloud scaleway chutes parasail friendli inferencenet gmi nscale baseten atlascloud venice mancer sarvam inception zenmux electronhub aimlapi glama requesty helicone")) ADDED[id] = "2026-12-14";
+for (const id of list("cloudflare-aig cloudflare-workers zhipu opencode pollinations kilo ovhcloud aihorde apillmfree llm7")) ADDED[id] = "2026-12-10";
+
+export function presetMeta(id: string): PresetMeta {
+  const caps: Capability[] = ["text"];
+  if (REASONING.has(id)) caps.push("reasoning");
+  if (VISION.has(id)) caps.push("vision");
+  if (IMAGE.has(id)) caps.push("image");
+  if (VIDEO.has(id)) caps.push("video");
+  return { popular: POPULAR.has(id), added: ADDED[id] ?? "2026-10-01", caps };
+}

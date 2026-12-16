@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+api/data
+api/tests
+ui/public/*.map
+.git
+api/data*
+**/backups
+**/ai-routes-*.json
+**/*.log

@@ -1,0 +1,1 @@
+ALTER TABLE "routes" ADD COLUMN "auto" boolean DEFAULT false NOT NULL;

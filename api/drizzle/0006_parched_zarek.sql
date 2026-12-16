@@ -1,0 +1,1 @@
+ALTER TABLE "account_models" ADD COLUMN "context_window" integer;

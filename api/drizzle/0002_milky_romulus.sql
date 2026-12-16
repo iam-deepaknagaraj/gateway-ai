@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ADD COLUMN "model_access" text DEFAULT 'any' NOT NULL;
