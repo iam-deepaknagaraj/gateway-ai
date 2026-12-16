@@ -94,10 +94,13 @@ if (backupKeep > 0) {
 }
 
 const shownHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
-console.log(`ai-routes listening on http://${shownHost}:${port}`);
-console.log(`  gateway : http://${shownHost}:${port}/v1`);
-console.log(`  admin UI: ${ui ? `http://${shownHost}:${port}/${liveUi ? " (live, reloads as you edit)" : ""}` : "not built (run `npm run build` in ui/, or use the Vite dev server)"}`);
-console.log(`  admin login: ${process.env.AUTH_DISABLED === "1" ? "DISABLED (AUTH_DISABLED=1)" : "enabled"}${process.env.ADMIN_TOKEN ? ", ADMIN_TOKEN set" : ""}`);
+// the `gateway-ai` command prints its own start screen (bin/banner.mjs)
+if (!process.env.GATEWAY_CLI) {
+  console.log(`ai-routes listening on http://${shownHost}:${port}`);
+  console.log(`  gateway : http://${shownHost}:${port}/v1`);
+  console.log(`  admin UI: ${ui ? `http://${shownHost}:${port}/${liveUi ? " (live, reloads as you edit)" : ""}` : "not built (run `npm run build` in ui/, or use the Vite dev server)"}`);
+  console.log(`  admin login: ${process.env.AUTH_DISABLED === "1" ? "DISABLED (AUTH_DISABLED=1)" : "enabled"}${process.env.ADMIN_TOKEN ? ", ADMIN_TOKEN set" : ""}`);
+}
 
 const secure = startHttps(app);
 

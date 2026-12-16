@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { printBanner, printReady } from "./banner.mjs";
 
 const HELP = `Gateway: your API keys, subscriptions and free tiers behind one OpenAI-compatible endpoint.
 
@@ -47,8 +48,9 @@ if (values.help) {
   console.log(HELP);
   process.exit(0);
 }
+const version = () => JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 if (values.version) {
-  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  console.log(version());
   process.exit(0);
 }
 if (!["start", "stop"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
@@ -81,8 +83,10 @@ if (command === "stop") {
   process.exit(0);
 }
 
+let envFile = null;
 try {
   process.loadEnvFile(); // here as well as in the server, so PORT from .env is known below
+  envFile = join(home, ".env");
 } catch {
   /* no .env file */
 }
@@ -117,12 +121,15 @@ if (other) fail(`Port ${port} is already in use. Choose another: gateway-ai --po
 writeFileSync(pidFile, String(process.pid));
 process.on("exit", () => rmSync(pidFile, { force: true }));
 
-console.log(`Data folder: ${home}\nStop with Ctrl+C\n`);
+const began = Date.now();
+printBanner({ version: version(), envFile, home, host: process.env.HOST ?? "127.0.0.1" });
+process.env.GATEWAY_CLI = "1"; // the server leaves the addresses to us
 await import("../api/dist/index.js");
-for (let i = 0; i < 90; i++) {
+for (let i = 0; i < 180; i++) {
   if ((await health())?.ok) {
+    printReady({ url, seconds: (Date.now() - began) / 1000 });
     open();
     break;
   }
-  await new Promise((r) => setTimeout(r, 1000));
+  await new Promise((r) => setTimeout(r, 500));
 }
