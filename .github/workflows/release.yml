@@ -1,0 +1,94 @@
+name: Release
+
+# Pull requests are checked. A merge into main is checked, then published to npm when its version is new.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Type check, tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            ui/package-lock.json
+      - name: API
+        working-directory: api
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Interface
+        working-directory: ui
+        run: |
+          npm ci
+          npm run lint
+          npm run i18n:missing
+      - name: One version number everywhere
+        run: node scripts/version.mjs
+      - name: Build the package, install it, start it and stop it
+        env:
+          GATEWAY_HOME: ${{ runner.temp }}/gateway-home
+        run: |
+          node scripts/pack.mjs
+          npm install -g --prefix "$RUNNER_TEMP/global" ./release/gateway-ai-*.tgz
+          gateway="$RUNNER_TEMP/global/bin/gateway-ai"
+          "$gateway" --no-open --port 3210 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3210/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:3210/health || { cat server.log; exit 1; }
+          curl -sf http://127.0.0.1:3210/providers | grep -q "<title>Gateway</title>"
+          "$gateway" stop
+
+  publish:
+    name: Publish to npm
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing, and the signed record of where the package was built
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Is this version new?
+        id: version
+        run: |
+          version="$(node -p "require('./api/package.json').version")"
+          if [ -n "$(npm view "gateway-ai@$version" version 2>/dev/null)" ]; then
+            echo "::notice::gateway-ai $version is already on npm. To release, raise the version with: node scripts/version.mjs <number>"
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the package
+        if: steps.version.outputs.new
+        run: node scripts/pack.mjs
+      # Sign-in is npm trusted publishing (set up on npmjs.com, no secret). An NPM_TOKEN secret also works.
+      - name: Publish
+        if: steps.version.outputs.new
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.version.outputs.new }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> "$HOME/.npmrc"; fi
+          case "$VERSION" in *-*) tag=next ;; *) tag=latest ;; esac
+          npm publish ./release --provenance --access public --tag "$tag"
