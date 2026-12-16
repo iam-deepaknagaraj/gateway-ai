@@ -12,7 +12,7 @@
 A local AI gateway that puts your API keys, subscriptions and free tiers behind **one OpenAI-compatible endpoint**,<br>
 and moves to another model by itself when one is busy.
 
-![Version](https://img.shields.io/badge/version-1.0.2-8250fb)
+![Version](https://img.shields.io/badge/version-1.0.3-8250fb)
 [![npm](https://img.shields.io/npm/v/gateway-ai?color=cb3837&label=npm)](https://www.npmjs.com/package/gateway-ai)
 [![Release](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml/badge.svg)](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)

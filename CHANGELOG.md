@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.3 (2026-12-16)
+
+- Recognise Google's address by host name, and two code scan fixes
+
 ## 1.0.2 (2026-12-16)
 
 - Docs: install from npm, one command to run locally, how releases work
