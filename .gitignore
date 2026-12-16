@@ -29,3 +29,7 @@ ai-routes-*.json
 *.p12
 .claude/
 .wrangler/
+
+# The npm package, built by scripts/pack.mjs
+release/
+*.tgz

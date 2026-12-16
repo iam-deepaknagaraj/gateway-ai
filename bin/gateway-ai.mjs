@@ -1,0 +1,128 @@
+#!/usr/bin/env node
+/**
+ * The `gateway-ai` command of the npm package:  npm install -g gateway-ai, then gateway-ai
+ * Data lives in ~/.gateway-ai (or GATEWAY_HOME), so updating or removing the package leaves it alone.
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+
+const HELP = `Gateway: your API keys, subscriptions and free tiers behind one OpenAI-compatible endpoint.
+
+Usage
+  gateway-ai                 start the server and open it in your browser
+  gateway-ai stop            stop a running server
+
+Options
+  -p, --port <number>        port to listen on (default 3000)
+      --no-open              don't open the browser
+  -v, --version              print the version
+  -h, --help                 show this help
+
+Data is kept in ~/.gateway-ai (change with GATEWAY_HOME). Settings can go in ~/.gateway-ai/.env
+https://gateway-ai.pages.dev`;
+
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+
+if (Number(process.versions.node.split(".")[0]) < 22) fail(`Gateway needs Node 22 or newer; this is ${process.version}. Get it from https://nodejs.org`);
+
+let args;
+try {
+  args = parseArgs({
+    allowPositionals: true,
+    options: { port: { type: "string", short: "p" }, "no-open": { type: "boolean" }, version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" } },
+  });
+} catch (e) {
+  fail(`${e.message}\n\n${HELP}`);
+}
+const { values, positionals } = args;
+const command = positionals[0] ?? "start";
+
+if (values.help) {
+  console.log(HELP);
+  process.exit(0);
+}
+if (values.version) {
+  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  process.exit(0);
+}
+if (!["start", "stop"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
+
+const home = resolve(process.env.GATEWAY_HOME ?? join(homedir(), ".gateway-ai"));
+mkdirSync(join(home, "data"), { recursive: true });
+process.chdir(home); // the server keeps everything under ./data and reads ./.env
+
+const pidFile = join(home, "data", "server.pid");
+const runningPid = () => {
+  try {
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    process.kill(pid, 0); // throws when there is no such process
+    return pid;
+  } catch {
+    return null;
+  }
+};
+
+if (command === "stop") {
+  if (!runningPid()) {
+    console.log("Gateway is not running.");
+    process.exit(0);
+  }
+  // asking through a file lets the server close its database first, on every system
+  writeFileSync(join(home, "data", "stop"), "");
+  for (let i = 0; i < 20 && runningPid(); i++) await new Promise((r) => setTimeout(r, 500));
+  if (runningPid()) fail("Gateway did not stop. Close the terminal it is running in.");
+  console.log("Gateway stopped.");
+  process.exit(0);
+}
+
+try {
+  process.loadEnvFile(); // here as well as in the server, so PORT from .env is known below
+} catch {
+  /* no .env file */
+}
+if (values.port) process.env.PORT = values.port;
+const port = Number(process.env.PORT ?? 3000);
+if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`Not a port number: ${process.env.PORT}`);
+const url = `http://localhost:${port}`;
+
+const health = () =>
+  fetch(`${url}/health`, { signal: AbortSignal.timeout(1500) }).then(
+    (r) => r.json(),
+    () => null,
+  );
+const open = () => {
+  if (values["no-open"]) return;
+  const [cmd, cmdArgs] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : [process.platform === "darwin" ? "open" : "xdg-open", [url]];
+  spawn(cmd, cmdArgs, { detached: true, stdio: "ignore" })
+    .on("error", () => {})
+    .unref();
+};
+
+// A second server on the same data would damage the database.
+const other = await health();
+if (runningPid()) {
+  if (other?.name !== "ai-routes") fail(`Gateway is already running on this data folder (process ${runningPid()}). Stop it first: gateway-ai stop`);
+  console.log(`Gateway is already running at ${url}`);
+  open();
+  process.exit(0);
+}
+if (other) fail(`Port ${port} is already in use. Choose another: gateway-ai --port ${port + 1}`);
+
+writeFileSync(pidFile, String(process.pid));
+process.on("exit", () => rmSync(pidFile, { force: true }));
+
+console.log(`Data folder: ${home}\nStop with Ctrl+C\n`);
+await import("../api/dist/index.js");
+for (let i = 0; i < 90; i++) {
+  if ((await health())?.ok) {
+    open();
+    break;
+  }
+  await new Promise((r) => setTimeout(r, 1000));
+}
