@@ -18,7 +18,7 @@ and moves to another model by itself when one is busy.
 [![Docker](https://img.shields.io/docker/v/thedeepaknagaraj/gateway-ai?label=docker&color=2496ed&sort=semver)](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Providers](https://img.shields.io/badge/providers-109-f94ba8)
-![Tests](https://img.shields.io/badge/tests-276%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-282%20passing-2ea44f)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Quick start](#quick-start) • [Features](#features) • [Screenshots](#screenshots) • [Guide](docs/GUIDE.md) • [Changelog](CHANGELOG.md)<br>
@@ -71,10 +71,11 @@ It starts on `http://localhost:3000` and opens your browser.
 | `gateway-ai --port 8080` | Use another port |
 | `gateway-ai --no-open` | Don't open the browser |
 | `gateway-ai stop` | Stop a running server |
+| `gateway-ai reset` | Delete all saved data and start from scratch. Shows what goes and asks "Are you sure?" first; `--yes` skips the question |
 | `npm update -g gateway-ai` | Update |
 | `npx gateway-ai` | Run without installing |
 
-Your providers, keys and database are kept in `~/.gateway-ai` (change with `GATEWAY_HOME`), so updating or removing the package leaves them alone. Settings can go in `~/.gateway-ai/.env`.
+Your providers, keys and database are kept in `~/.gateway-ai` (change with `GATEWAY_HOME`), so updating or removing the package leaves them alone. Settings can go in `~/.gateway-ai/.env`. `gateway-ai reset` deletes the data folder (providers, keys, users, logs, backups and the encryption key) after you type `yes`; it won't run while Gateway is running, and the `.env` file is kept. With Docker, start over by removing the container and its volume: `docker rm -f gateway-ai` then `docker volume rm gateway-data`.
 
 ### First steps
 
@@ -96,8 +97,10 @@ curl http://localhost:3000/v1/chat/completions \
 <summary><b>Run with Docker</b></summary>
 
 ```bash
-docker run -d -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
+docker run -d --name gateway-ai -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
 ```
+
+`ADMIN_TOKEN` must be at least 16 characters. To use another port on your computer, change the **left** number: `-p 3001:3000` serves it at http://localhost:3001 (Gateway itself always listens on 3000 inside the container).
 
 The image is on [Docker Hub](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai) for Intel and Apple-silicon/ARM computers, and also at `ghcr.io/iam-deepaknagaraj/gateway-ai`. The database, encryption key and daily backups live in the `gateway-data` volume. To build it yourself instead, copy `.env.example` to `.env`, set `ADMIN_TOKEN` and run `docker compose up -d --build`.
 

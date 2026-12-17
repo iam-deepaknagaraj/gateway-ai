@@ -10,7 +10,7 @@ import { checkAllAccounts } from "./gateway/model-check.js";
 import { autoRoutesTick } from "./gateway/auto-routes.js";
 import { checkAgents } from "./gateway/agent-check.js";
 import { app } from "./app.js";
-import { isLoopback } from "./lib/admin-auth.js";
+import { adminTokenProblem, isLoopback } from "./lib/admin-auth.js";
 import { findUiDist, mountUi } from "./ui.js";
 import { findUiSource, serveWithLiveUi } from "./dev-ui.js";
 import { startHttps } from "./lib/https.js";
@@ -25,6 +25,11 @@ if (!isLoopback(host) && !process.env.ADMIN_TOKEN && process.env.ALLOW_INSECURE_
     `Refusing to listen on ${host} without ADMIN_TOKEN: anyone on your network could create the first admin account.\n` +
       `Set ADMIN_TOKEN (recommended), or ALLOW_INSECURE_ADMIN=1 if the network is fully trusted.`,
   );
+  process.exit(1);
+}
+const weakToken = adminTokenProblem(process.env, host);
+if (weakToken) {
+  console.error(weakToken);
   process.exit(1);
 }
 
@@ -100,6 +105,8 @@ if (!process.env.GATEWAY_CLI) {
   console.log(`  gateway : http://${shownHost}:${port}/v1`);
   console.log(`  admin UI: ${ui ? `http://${shownHost}:${port}/${liveUi ? " (live, reloads as you edit)" : ""}` : "not built (run `npm run build` in ui/, or use the Vite dev server)"}`);
   console.log(`  admin login: ${process.env.AUTH_DISABLED === "1" ? "DISABLED (AUTH_DISABLED=1)" : "enabled"}${process.env.ADMIN_TOKEN ? ", ADMIN_TOKEN set" : ""}`);
+  // inside a container these are the container's own addresses; the computer reaches it on the port given to -p
+  if (existsSync("/.dockerenv")) console.log(`  in Docker: open the port you published, e.g. -p 3001:${port} is http://localhost:3001/`);
 }
 
 const secure = startHttps(app);

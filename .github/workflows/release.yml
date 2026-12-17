@@ -179,3 +179,13 @@ jobs:
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The page people see on Docker Hub. Needs a token with Read, Write and Delete scope; a narrower token only warns.
+      - uses: peter-evans/dockerhub-description@v5
+        if: steps.registries.outputs.hub == 'true'
+        continue-on-error: true
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ vars.DOCKERHUB_USERNAME }}/gateway-ai
+          short-description: One OpenAI-compatible endpoint for all your AI API keys, subscriptions and free tiers.
+          readme-filepath: docs/DOCKER_HUB.md

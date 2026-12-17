@@ -16,6 +16,19 @@ export const authDisabled = () => process.env.AUTH_DISABLED === "1";
 
 export const isLoopback = (host: string) => ["127.0.0.1", "localhost", "::1"].includes(host);
 
+/** ADMIN_TOKEN also works as an admin password for scripts, so on a network it must not be guessable. */
+export const MIN_ADMIN_TOKEN = 16;
+export function adminTokenProblem(env: Record<string, string | undefined>, host: string): string | null {
+  const token = env.ADMIN_TOKEN;
+  if (!token || isLoopback(host) || env.ALLOW_INSECURE_ADMIN === "1") return null;
+  if (token.length >= MIN_ADMIN_TOKEN) return null;
+  return (
+    `ADMIN_TOKEN is too short for ${host}: it works as an admin password for anyone who can reach this port, so use at least ${MIN_ADMIN_TOKEN} characters.\n` +
+    `Make one with:  node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"\n` +
+    `(or set ALLOW_INSECURE_ADMIN=1 if the network is fully trusted).`
+  );
+}
+
 const PUBLIC = new Set(["/api/auth/status", "/api/auth/setup", "/api/auth/login"]);
 const deny = (c: Parameters<MiddlewareHandler>[0], message: string) =>
   c.json({ error: { message, type: "authentication_error" } }, 401);

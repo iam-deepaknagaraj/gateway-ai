@@ -4,10 +4,11 @@
  * Data lives in ~/.gateway-ai (or GATEWAY_HOME), so updating or removing the package leaves it alone.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { printBanner, printReady } from "./banner.mjs";
 
@@ -16,10 +17,12 @@ const HELP = `Gateway: your API keys, subscriptions and free tiers behind one Op
 Usage
   gateway-ai                 start the server and open it in your browser
   gateway-ai stop            stop a running server
+  gateway-ai reset           delete all saved data and start again from scratch (asks first)
 
 Options
   -p, --port <number>        port to listen on (default 3000)
       --no-open              don't open the browser
+  -y, --yes                  with reset: don't ask for confirmation
   -v, --version              print the version
   -h, --help                 show this help
 
@@ -37,7 +40,7 @@ let args;
 try {
   args = parseArgs({
     allowPositionals: true,
-    options: { port: { type: "string", short: "p" }, "no-open": { type: "boolean" }, version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" } },
+    options: { port: { type: "string", short: "p" }, "no-open": { type: "boolean" }, yes: { type: "boolean", short: "y" }, version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" } },
   });
 } catch (e) {
   fail(`${e.message}\n\n${HELP}`);
@@ -54,7 +57,7 @@ if (values.version) {
   console.log(version());
   process.exit(0);
 }
-if (!["start", "stop"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
+if (!["start", "stop", "reset"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
 
 const home = resolve(process.env.GATEWAY_HOME ?? join(homedir(), ".gateway-ai"));
 mkdirSync(join(home, "data"), { recursive: true });
@@ -81,6 +84,37 @@ if (command === "stop") {
   for (let i = 0; i < 20 && runningPid(); i++) await new Promise((r) => setTimeout(r, 500));
   if (runningPid()) fail("Gateway did not stop. Close the terminal it is running in.");
   console.log("Gateway stopped.");
+  process.exit(0);
+}
+
+if (command === "reset") {
+  if (runningPid()) fail("Gateway is running. Stop it first:  gateway-ai stop");
+  const dataDir = join(home, "data");
+  const size = (dir) => readdirSync(dir, { withFileTypes: true }).reduce((sum, f) => sum + (f.isDirectory() ? size(join(dir, f.name)) : statSync(join(dir, f.name)).size), 0);
+  const mb = existsSync(dataDir) ? (size(dataDir) / 1048576).toFixed(1) : "0.0";
+  console.log(`This permanently deletes everything Gateway has saved on this computer (${mb} MB):
+  ${dataDir}
+
+  providers, accounts and their keys, routes, gateway keys, users and sign-ins,
+  request logs, backups and the encryption key.
+
+Your settings file (${join(home, ".env")}) is kept. This cannot be undone.
+`);
+  if (!values.yes) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    // Ctrl+C or a closed input counts as "no"
+    const answer = await new Promise((done) => {
+      rl.once("close", () => done(""));
+      rl.question('Are you sure? Type "yes" to delete everything: ').then(done);
+    });
+    rl.close();
+    if (answer.trim().toLowerCase() !== "yes") {
+      console.log("Cancelled. Nothing was deleted.");
+      process.exit(0);
+    }
+  }
+  rmSync(dataDir, { recursive: true, force: true });
+  console.log("Done. All data is deleted. The next  gateway-ai  starts fresh and asks you to create an admin account.");
   process.exit(0);
 }
 

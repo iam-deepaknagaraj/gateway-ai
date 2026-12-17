@@ -67,7 +67,7 @@ Every push to `main`, a merged pull request included, is checked and then releas
 | npm | [`gateway-ai`](https://www.npmjs.com/package/gateway-ai) |
 | GitHub | A tag and release `v<version>`, and the package `@iam-deepaknagaraj/gateway-ai` |
 | Container | `ghcr.io/iam-deepaknagaraj/gateway-ai` |
-| Docker Hub | [`thedeepaknagaraj/gateway-ai`](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai), needs the setup below |
+| Docker Hub | [`thedeepaknagaraj/gateway-ai`](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai), needs the setup below. Its page is `docs/DOCKER_HUB.md` |
 
 The workflow commits the new version back to `main`, so **run `git pull` before your next change**.
 
@@ -85,7 +85,7 @@ The container job also pushes the same multi-architecture image to Docker Hub wh
 
 | Where | Name | Value |
 |---|---|---|
-| Docker Hub | Access token | Account settings, Personal access tokens, with Read & Write permission |
+| Docker Hub | Access token | Account settings, Personal access tokens. Read & Write publishes the image; Read, Write & Delete also lets the pipeline update the Docker Hub page from `docs/DOCKER_HUB.md` |
 | GitHub, Settings, Secrets and variables, Actions, Secrets | `DOCKERHUB_TOKEN` | The access token |
 | GitHub, same page, Variables | `DOCKERHUB_USERNAME` | Your Docker Hub user or organization name |
 

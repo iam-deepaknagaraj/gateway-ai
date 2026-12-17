@@ -1,18 +1,18 @@
-# One command to run ai-routes:
+# One command to run Gateway:
 #   1. copy .env.example to .env and set ADMIN_TOKEN
 #   2. docker compose up -d --build
 #   3. open http://localhost:3000 (create your admin account, the token is asked once)
 services:
-  ai-routes:
+  gateway-ai:
     build: .
-    image: ai-routes
-    container_name: ai-routes
+    image: gateway-ai
+    container_name: gateway-ai
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
     environment:
       # Required: the server refuses to listen on a network address without it.
-      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env (any long random string)}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env (16 characters or more)}
       # Optional. Leave empty to let ai-routes create and keep its own key in the data volume.
       MASTER_KEY: ${MASTER_KEY:-}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}

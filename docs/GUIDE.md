@@ -34,10 +34,12 @@ Requires Node 22 or newer.
 
 ```bash
 npm install -g gateway-ai
-gateway-ai              # gateway-ai --help lists the options; gateway-ai stop stops it
+gateway-ai              # gateway-ai --help lists the options; gateway-ai stop stops it; gateway-ai reset starts over
 ```
 
 Data is kept in `~/.gateway-ai/data` and settings in `~/.gateway-ai/.env`; `GATEWAY_HOME` moves both.
+
+**Start over:** `gateway-ai reset` deletes everything in the data folder (providers, accounts and keys, routes, gateway keys, users, logs, backups and the encryption key). It lists what will go, asks "Are you sure?" and needs you to type `yes`; `gateway-ai reset --yes` skips the question for scripts. It refuses to run while Gateway is running (use `gateway-ai stop` first) and keeps your `.env` file. It cannot be undone, so download a backup from Settings first if you might want your setup back.
 
 **From the source code** (installs, builds, starts and opens the browser; Ctrl+C stops it):
 
@@ -65,9 +67,10 @@ cd ../api && npm install && npm run build && npm start
 **Docker:**
 
 ```bash
-docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
+docker run -d --name gateway-ai -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
 # or build it yourself
-docker build -t gateway-ai . && docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data gateway-ai
+docker build -t gateway-ai . && docker run -d --name gateway-ai -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data gateway-ai
+# another port on your computer: change the left number, e.g. -p 3001:3000
 ```
 
 ### First 5 minutes
