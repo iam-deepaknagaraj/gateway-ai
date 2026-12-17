@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.8 (2026-12-17)
+
+- Docker and CLI: name the container, explain ports, require a 16+ character ADMIN_TOKEN, add gateway-ai reset, Docker Hub overview
+
 ## 1.0.7 (2026-12-17)
 
 - Docs: use the Docker Hub image thedeepaknagaraj/gateway-ai
