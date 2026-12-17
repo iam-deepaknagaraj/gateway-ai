@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.9 (2026-12-17)
+
+- Token savings and speed, free-tier catalog and 158 providers: Savings and Speed cards, quota strategy, fusion alias, re-route all, update check
+
 ## 1.0.8 (2026-12-17)
 
 - Docker and CLI: name the container, explain ports, require a 16+ character ADMIN_TOKEN, add gateway-ai reset, Docker Hub overview
