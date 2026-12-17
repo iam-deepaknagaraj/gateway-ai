@@ -2,6 +2,15 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.4 (2026-12-17)
+
+- Run the translation step through @rolldown/plugin-babel for Vite 8 and plugin-react 6
+- deps: bump vite from 7.3.8 to 8.4.2 in /api
+- deps: bump vite from 7.3.8 to 8.4.2 in /ui
+- deps: bump @vitejs/plugin-react from 5.2.0 to 6.3.1 in /ui
+- deps: bump vitest from 3.2.7 to 5.1.2 in /api
+- ci: bump the actions group with 2 updates
+
 ## 1.0.3 (2026-12-16)
 
 - Recognise Google's address by host name, and two code scan fixes
