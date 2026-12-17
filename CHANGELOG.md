@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.5 (2026-12-17)
+
+- CLI: survive a non-JSON reply on the port and say clearly when the port is taken
+
 ## 1.0.4 (2026-12-17)
 
 - Run the translation step through @rolldown/plugin-babel for Vite 8 and plugin-react 6
