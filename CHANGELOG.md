@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.11 (2026-12-17)
+
+- README: a logo that reads on light and dark, and the flowchart as a picture so it shows on npm
+
 ## 1.0.10 (2026-12-17)
 
 - Security: make drizzle-kit's old loader use a patched esbuild (fixes the open esbuild alert)
