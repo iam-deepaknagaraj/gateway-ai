@@ -1,10 +1,7 @@
 <div align="center">
 
 <h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="ui/public/brand/logo-dark.webp">
-    <img src="ui/public/brand/logo-light.webp" alt="Gateway" width="360">
-  </picture>
+  <img src="https://raw.githubusercontent.com/iam-deepaknagaraj/gateway-ai/main/ui/public/brand/logo-universal.png" alt="Gateway" width="360">
 </h1>
 
 ### One address. Every model you have.
@@ -40,17 +37,7 @@ and moves to another model by itself when one is busy.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Your editor, app or script] -->|one gateway key| G{Gateway}
-    G --> R[Route: coding, fast, reasoning ...]
-    R --> F[Free tiers]
-    R --> S[Subscriptions]
-    R --> P[Paid API keys]
-    R --> L[Local models]
-    F -. busy or failing .-> S
-    S -. busy or failing .-> P
-```
+![How it works: your editor, app or script sends one gateway key to the Gateway, which picks a route (coding, fast, reasoning ...). A route tries free tiers, subscriptions, paid API keys and local models, moving from free tiers to subscriptions to paid keys when one is busy or failing.](https://raw.githubusercontent.com/iam-deepaknagaraj/gateway-ai/main/docs/images/how-it-works.png)
 
 ## Quick start
 
