@@ -91,9 +91,17 @@ export async function testNewModels(scope: "free" | "all", limit = 10) {
   return tested;
 }
 
-async function replaceTargets(routeId: number, targets: { providerId: number; model: string }[]) {
+/**
+ * Swap a route's models. Ranking can take a while (an AI call), and a provider may be deleted meanwhile, so the targets are
+ * checked against the providers that exist right now. Returns how many were saved; 0 leaves the route as it was.
+ */
+export async function replaceTargets(routeId: number, targets: { providerId: number; model: string }[]): Promise<number> {
+  const live = new Set((await db.select({ id: providersTable.id }).from(providersTable)).map((p) => p.id));
+  const valid = targets.filter((t) => live.has(t.providerId));
+  if (!valid.length) return 0; // never empty a working route
   await db.delete(routeTargets).where(eq(routeTargets.routeId, routeId));
-  await db.insert(routeTargets).values(targets.map((t, i) => ({ routeId, providerId: t.providerId, upstreamModel: t.model, accountId: null, position: i })));
+  await db.insert(routeTargets).values(valid.map((t, i) => ({ routeId, providerId: t.providerId, upstreamModel: t.model, accountId: null, position: i })));
+  return valid.length;
 }
 
 /** Rebuild the automatic routes if the tested models (or the settings) changed since last time, or when forced. */
@@ -121,16 +129,16 @@ export async function rebuildAutoRoutes(force = false): Promise<AutoState> {
     const existing = all.find((r) => r.alias === cat.alias);
     if (!existing) {
       const [row] = await db.insert(routes).values({ alias: cat.alias, strategy: cfg.strategy, auto: true }).returning();
-      await replaceTargets(row.id, cat.targets);
-      next.created.push(cat.alias);
+      if (await replaceTargets(row.id, cat.targets)) next.created.push(cat.alias);
+      else await db.delete(routes).where(eq(routes.id, row.id)); // every model it needed is gone: do not leave an empty route
     } else if (!existing.auto) {
       if (!next.kept.includes(cat.alias)) next.kept.push(cat.alias);
     } else {
       const now = await db.select().from(routeTargets).where(eq(routeTargets.routeId, existing.id)).orderBy(asc(routeTargets.position));
       const same = existing.strategy === cfg.strategy && now.length === cat.targets.length && now.every((t, i) => t.providerId === cat.targets[i].providerId && t.upstreamModel === cat.targets[i].model);
       if (same) continue;
+      if (!(await replaceTargets(existing.id, cat.targets))) continue;
       await db.update(routes).set({ strategy: cfg.strategy }).where(eq(routes.id, existing.id));
-      await replaceTargets(existing.id, cat.targets);
       next.updated.push(cat.alias);
     }
   }
@@ -186,7 +194,7 @@ export async function rerouteRoute(routeId: number): Promise<RerouteResult | nul
   const removed = now.filter((t) => !after.has(`${t.providerId}:${t.upstreamModel}`)).map((t) => label({ providerId: t.providerId, model: t.upstreamModel }, names));
   const same = now.length === next.length && now.every((t, i) => t.providerId === next[i].providerId && t.upstreamModel === next[i].model);
   if (same) return { alias: route.alias, changed: false, added: [], removed: [], note: "Already the best order. Nothing to change." };
-  await replaceTargets(routeId, next);
+  if (!(await replaceTargets(routeId, next))) return { alias: route.alias, changed: false, added: [], removed: [], note: "Those models are no longer available, so the route was left as it is." };
   return { alias: route.alias, changed: true, added, removed, note };
 }
 
@@ -231,10 +239,11 @@ let newest: number | null = null; // its models are tested before anyone else's
 export function kickAutoRoutes(accountId: number) {
   if (process.env.AUTO_ROUTES_ON_ADD === "0") return;
   newest = accountId;
+  const fail = (e: unknown) => console.warn("automatic routes failed:", e instanceof Error ? e.message : e);
   const run = async (tries: number): Promise<void> => {
     const ran = await autoRoutesTick(false, true); // rebuilds only if the set of working models changed
     // another pass or a model check was in the way: try again shortly
-    if (!ran && tries > 0 && (autoStatus.busy || checkState.running)) setTimeout(() => void run(tries - 1), 10_000).unref();
+    if (!ran && tries > 0 && (autoStatus.busy || checkState.running)) setTimeout(() => void run(tries - 1).catch(fail), 10_000).unref();
   };
-  void run(30).catch((e) => console.warn("automatic routes failed:", e instanceof Error ? e.message : e));
+  void run(30).catch(fail);
 }
