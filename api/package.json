@@ -37,7 +37,10 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "rollup": "npm:@rollup/wasm-node"
+    "rollup": "npm:@rollup/wasm-node",
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.28.2"
+    }
   },
   "engines": {
     "node": ">=22"
