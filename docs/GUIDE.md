@@ -65,7 +65,7 @@ cd ../api && npm install && npm run build && npm start
 **Docker:**
 
 ```bash
-docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data ghcr.io/iam-deepaknagaraj/gateway-ai:latest
+docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
 # or build it yourself
 docker build -t gateway-ai . && docker run -p 3000:3000 -e ADMIN_TOKEN=change-me -v gateway-data:/data gateway-ai
 ```

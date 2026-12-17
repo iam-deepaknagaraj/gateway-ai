@@ -15,6 +15,7 @@ and moves to another model by itself when one is busy.
 ![Version](https://img.shields.io/badge/version-1.0.6-8250fb)
 [![npm](https://img.shields.io/npm/v/gateway-ai?color=cb3837&label=npm)](https://www.npmjs.com/package/gateway-ai)
 [![Release](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml/badge.svg)](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml)
+[![Docker](https://img.shields.io/docker/v/thedeepaknagaraj/gateway-ai?label=docker&color=2496ed&sort=semver)](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Providers](https://img.shields.io/badge/providers-109-f94ba8)
 ![Tests](https://img.shields.io/badge/tests-276%20passing-2ea44f)
@@ -95,10 +96,10 @@ curl http://localhost:3000/v1/chat/completions \
 <summary><b>Run with Docker</b></summary>
 
 ```bash
-docker run -d -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data ghcr.io/iam-deepaknagaraj/gateway-ai:latest
+docker run -d -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
 ```
 
-The database, encryption key and daily backups live in the `gateway-data` volume. To build it yourself instead, copy `.env.example` to `.env`, set `ADMIN_TOKEN` and run `docker compose up -d --build`.
+The image is on [Docker Hub](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai) for Intel and Apple-silicon/ARM computers, and also at `ghcr.io/iam-deepaknagaraj/gateway-ai`. The database, encryption key and daily backups live in the `gateway-data` volume. To build it yourself instead, copy `.env.example` to `.env`, set `ADMIN_TOKEN` and run `docker compose up -d --build`.
 
 </details>
 

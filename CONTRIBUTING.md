@@ -67,7 +67,7 @@ Every push to `main`, a merged pull request included, is checked and then releas
 | npm | [`gateway-ai`](https://www.npmjs.com/package/gateway-ai) |
 | GitHub | A tag and release `v<version>`, and the package `@iam-deepaknagaraj/gateway-ai` |
 | Container | `ghcr.io/iam-deepaknagaraj/gateway-ai` |
-| Docker Hub | `<your Docker Hub name>/gateway-ai`, only when the setup below is done |
+| Docker Hub | [`thedeepaknagaraj/gateway-ai`](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai), needs the setup below |
 
 The workflow commits the new version back to `main`, so **run `git pull` before your next change**.
 
