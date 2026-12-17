@@ -1,6 +1,7 @@
 import { db } from "../db/client.js";
 import { accountModels, accounts, providers } from "../db/schema.js";
 import { accessAllows } from "../providers/types.js";
+import { modelLimits, type ModelLimits } from "../providers/free-limits.js";
 
 export interface WorkingModel {
   providerId: number;
@@ -15,6 +16,10 @@ export interface WorkingModel {
   testedAt: string | null;
   accounts: number;
   accountIds: number[];
+  /** Size of the model's context window, when the provider says. */
+  contextWindow: number | null;
+  /** Limits the provider publishes for this model (free ones only), with the page they came from. */
+  limits: ModelLimits | null;
 }
 
 /**
@@ -52,6 +57,8 @@ export async function workingModels(): Promise<WorkingModel[]> {
       testedAt: r.testedAt ? new Date(r.testedAt).toISOString() : null,
       accounts: 1,
       accountIds: [a.id],
+      contextWindow: r.contextWindow ?? null,
+      limits: free ? modelLimits(p.baseUrl, r.model) : null,
     });
   }
   return [...out.values()].sort((x, y) => x.providerName.localeCompare(y.providerName) || x.model.localeCompare(y.model));

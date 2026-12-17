@@ -8,6 +8,7 @@ import { writeDailyBackup } from "./lib/backup.js";
 import { syncAllAutoAccounts } from "./gateway/model-sync.js";
 import { checkAllAccounts } from "./gateway/model-check.js";
 import { autoRoutesTick } from "./gateway/auto-routes.js";
+import { loadCatalog } from "./providers/free-limits.js";
 import { checkAgents } from "./gateway/agent-check.js";
 import { app } from "./app.js";
 import { adminTokenProblem, isLoopback } from "./lib/admin-auth.js";
@@ -34,6 +35,7 @@ if (weakToken) {
 }
 
 await migrateDb();
+await loadCatalog().catch(() => undefined);
 await fixKeylessProviders();
 await restoreNonChatModels();
 

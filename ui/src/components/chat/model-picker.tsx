@@ -8,7 +8,7 @@ import { KIND_LABEL, KIND_ORDER, modelKinds, type Kind } from "@/lib/model-kinds
 import { cn } from "@/lib/utils"
 
 /** Searchable model chooser: routes first, then every provider/model, grouped by provider. */
-export function ModelPicker({ models, value, onChange }: { models: string[]; value: string | null; onChange: (m: string) => void }) {
+export function ModelPicker({ models, value, onChange, className }: { models: string[]; value: string | null; onChange: (m: string) => void; className?: string }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState("")
   const [kind, setKind] = useState<Kind | "all">("all")
@@ -43,7 +43,7 @@ export function ModelPicker({ models, value, onChange }: { models: string[]; val
 
   return (
     <>
-      <Button variant="ghost" className="h-9 max-w-[18rem] gap-1.5 px-3 text-base font-medium" onClick={() => setOpen(true)} aria-label="Choose model">
+      <Button variant="ghost" className={cn("h-9 max-w-[18rem] gap-1.5 px-3 text-base font-medium", className)} onClick={() => setOpen(true)} aria-label="Choose model">
         <span className="truncate">{short ?? "Choose a model"}</span>
         <ChevronDown className="size-4 shrink-0 opacity-60" />
       </Button>

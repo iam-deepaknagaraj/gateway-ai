@@ -21,6 +21,10 @@ const ICONS: Record<string, Icon> = {
   github: siGithub,
   openrouter: siOpenrouter,
   vercel: siVercel,
+  // other editions of the same brand
+  kimicode: siMoonshotai,
+  moonshotcn: siMoonshotai,
+  minimaxcn: siMinimax,
 }
 
 // Accent colours for providers without a published mark: shown as a coloured monogram instead.
@@ -36,7 +40,7 @@ const luminance = (hex: string) => {
 }
 
 // Real site icons downloaded by `npm run logos` into public/logos/<id>.png. The rest use the vector marks above.
-const LOGO_FILES = ["ai21","ai302","aihorde","aihubmix","aimlapi","anthropic","apillmfree","arliai","baichuan","baseten","bazaarlink","berget","bytez","cerebras","chutes","cline","cloudflare-aig","cloudflare-workers","cloudrift","codestral","cohere","cometapi","cortecs","deepinfra","deepseek","doubao","electronhub","fireworks","friendli","gemini","giteeai","github","glama","gmi","groq","hackclub","helicone","huggingface","hunyuan","hyperbolic","inception","inclusionai","inferencenet","ionet","kilo","krutrim","llm7","llmapi","llmgateway","lmstudio","localai","longcat","mancer","meta","mistral","moark","modelscope","morph","nanogpt","nebius","neuralwatt","nous","novita","nscale","ollama","ollamacloud","openai","opencode","openrouter","ovhcloud","parasail","perplexity","poe","pollinations","publicai","qianfan","requesty","sambanova","sarvam","scaleway","siliconflow","siray","spark","stepfun","synthetic","together","upstage","venice","vercel","vllm","vultr","writer","xai","xiaomi","zai","zenmux","zhipu"]
+const LOGO_FILES = ["abacus","agnes","ai21","ai302","aihorde","aihubmix","aimlapi","anthropic","anyapi","apillmfree","arliai","asi1","atlascloud","baichuan","baseten","bazaarlink","berget","braintrust","byteplus","bytez","cerebras","chutes","cline","cloudflare-aig","cloudflare-workers","cloudrift","codestral","cohere","cometapi","cortecs","dashscope-cn","deepinfra","deepseek","digitalocean","dmxapi","dockermr","doubao","electronhub","fastrouter","featherless","fireworks","friendli","gemini","giteeai","github","glama","gmi","groq","hackclub","helicone","hpcai","huggingface","hunyuan","hyperbolic","inception","inclusionai","inferencenet","ionet","ionos","jan","jiekou","kilo","koboldcpp","krutrim","lemonade","lemonfox","litellm","lkeap","llm7","llmapi","llmgateway","lmstudio","localai","longcat","mancer","meta","mistral","moark","modelscope","morph","naga","nanogpt","naver","navy","nebius","neuralwatt","nous","novita","nscale","ocoolai","ollama","ollamacloud","openai","opencode","openrouter","ovhcloud","parasail","perplexity","poe","pollinations","publicai","qianfan","requesty","sakana","sambanova","sarvam","scaleway","sealion","sglang","siliconflow","siray","spark","stackit","stepfun","synthetic","tabbyapi","tensorix","tetrate","together","tokenflux","upstage","venice","vercel","verda","vllm","vultr","wandb","writer","xai","xiaomi","zai","zai-coding","zenmux","zhipu"]
 const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "")
 const LOGO_KEYS = LOGO_FILES.map((f) => [f, norm(f)] as const).sort((a, b) => b[1].length - a[1].length)
 /** Match a preset id or a provider name ("Cloudflare AI Gateway", "Moonshot (Kimi)") to a downloaded logo. */

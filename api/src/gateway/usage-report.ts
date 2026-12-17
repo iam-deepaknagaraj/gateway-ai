@@ -25,7 +25,11 @@ export async function usageReport(days: number, tz: number) {
   const lastDay = gte(usageLogs.ts, sql`now() - interval '1 day'`);
 
   const part = (key: string) => num(sql`sum((${usageLogs.tokenParts}->>${sql.raw(`'${key}'`)})::float8)`);
-  const [[parts], [totals], series, models, byAccount, byKey, key24h, acc24h, acc1h, accs, provs, keys, spend] = await Promise.all([
+  const tech = (k: string) => num(sql`sum((${usageLogs.savings}->>${sql.raw(`'${k}'`)})::float8)`);
+  const saveSums = { tokens: num(sql`sum(${usageLogs.savedTokens})`), usd: num(sql`sum(${usageLogs.savedUsd})`), toolOutput: tech("toolOutput"), tools: tech("tools"), repeats: tech("repeats"), cache: tech("cache"), cacheHits: num(sql`count(*) filter (where ${usageLogs.picked} = 'from cache')`) };
+  const ok = sql`${usageLogs.status} between 200 and 299`;
+  const speedSums = { n: num(sql`count(*)`), ttft: sql<number | null>`avg(${usageLogs.ttftMs})::float`, total: sql<number | null>`avg(${usageLogs.latencyMs})::float`, streamed: num(sql`count(${usageLogs.ttftMs})`) };
+  const [[parts], [totals], series, models, byAccount, byKey, key24h, acc24h, acc1h, accs, provs, keys, spend, [saved], savedByKey, savedSeries, [speedAll], speedByModel] = await Promise.all([
     db
       .select({ requests: num(sql`count(${usageLogs.tokenParts})`), system: part("system"), tools: part("tools"), history: part("history"), toolResults: part("toolResults"), latest: part("latest"), saved: num(sql`sum(${usageLogs.savedTokens})`) })
       .from(usageLogs)
@@ -48,6 +52,11 @@ export async function usageReport(days: number, tz: number) {
     db.select().from(providers),
     db.select().from(gatewayKeys),
     monthSpend(),
+    db.select(saveSums).from(usageLogs).where(since),
+    db.select({ id: usageLogs.gatewayKeyId, ...saveSums, requests: num(sql`count(*)`), tokensIn: num(sql`sum(${usageLogs.tokensIn})`) }).from(usageLogs).where(since).groupBy(usageLogs.gatewayKeyId),
+    db.select({ at: day, tokens: saveSums.tokens }).from(usageLogs).where(since).groupBy(bucket).orderBy(bucket),
+    db.select(speedSums).from(usageLogs).where(and(since, ok, sql`${usageLogs.picked} is distinct from 'from cache'`)),
+    db.select({ model: usageLogs.model, ...speedSums }).from(usageLogs).where(and(since, ok, sql`${usageLogs.picked} is distinct from 'from cache'`)).groupBy(usageLogs.model).orderBy(desc(sql`count(*)`)).limit(12),
   ]);
 
   const resting = [...(await limitsFor(accs.map((a) => a.id))).values()];
@@ -62,6 +71,15 @@ export async function usageReport(days: number, tz: number) {
     unit,
     totals,
     parts,
+    // How quickly answers start (streamed ones) and finish, for answers that came from a provider
+    speed: { ...speedAll, routes: speedByModel },
+    // Tokens left out of what was sent, and by which step. `sent` is what still went out, so the share saved is saved / (saved + sent).
+    savings: {
+      ...saved,
+      sent: totals.tokensIn,
+      series: savedSeries,
+      keys: keys.map((k) => ({ id: k.id, name: k.name, ...(savedByKey.find((r) => r.id === k.id) ?? { tokens: 0, usd: 0, toolOutput: 0, tools: 0, repeats: 0, cache: 0, cacheHits: 0, requests: 0, tokensIn: 0 }) })).filter((k) => k.tokens > 0),
+    },
     series,
     models: models.map((m) => {
       const a = accs.find((x) => x.id === m.accountId);

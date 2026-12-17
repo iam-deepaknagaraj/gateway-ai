@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { Radio, Save } from "lucide-react"
+import { Info, Radio, Save } from "lucide-react"
 import { toast } from "sonner"
-import { api, fmtNum, fmtUsd, onError } from "@/lib/api"
+import { api, fmtCompact, fmtNum, fmtTime, fmtUsd, onError } from "@/lib/api"
 import type { Account } from "@/lib/api-types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -53,6 +53,9 @@ export function AccountLimits({ account, onSaved }: { account: Account; onSaved:
   const pct = account.monthlyBudgetUsd ? Math.min(100, (account.monthSpendUsd / account.monthlyBudgetUsd) * 100) : null
   const fresh = account.rlUpdatedAt && Date.now() - new Date(account.rlUpdatedAt).getTime() < 3600_000
   const hasRate = fresh && (account.rlReqLimit != null || account.rlReqRemaining != null || account.rlTokRemaining != null)
+  const everReported = account.rlUpdatedAt != null && (account.rlReqLimit != null || account.rlTokLimit != null)
+  const pub = account.published
+  const ctx = account.context
 
   return (
     <Card>
@@ -82,6 +85,66 @@ export function AccountLimits({ account, onSaved }: { account: Account; onSaved:
             <Input id="lim-budget" inputMode="decimal" placeholder="no limit" value={budget} onChange={(e) => setBudget(e.target.value)} />
             <FieldDescription>Estimated spend this month: {fmtUsd(account.monthSpendUsd)}</FieldDescription>
           </Field>
+        </div>
+        <div className="space-y-2 rounded-xl border bg-muted/30 p-3 text-sm">
+          <p className="flex items-center gap-2 font-medium">
+            <Info className="size-4 text-muted-foreground" aria-hidden /> What this provider allows
+          </p>
+          {account.freeNote && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-muted-foreground">
+              {account.freeNote.note}{" "}
+              <a className="underline underline-offset-2" href={account.freeNote.source} target="_blank" rel="noreferrer">
+                source
+              </a>
+            </p>
+          )}
+          <ul className="space-y-1 text-muted-foreground">
+            {pub && (
+              <li className="flex flex-wrap items-center gap-x-2">
+                <span>
+                  Published limit: <b className="text-foreground tabular-nums">{fmtNum(pub.rpm)} requests per minute</b>
+                  {pub.rpd != null && (
+                    <>
+                      {" and "}
+                      <b className="text-foreground tabular-nums">{fmtNum(pub.rpd)} per day</b>
+                    </>
+                  )}{" "}
+                  (
+                  <a className="underline underline-offset-2" href={pub.source} target="_blank" rel="noreferrer">
+                    source
+                  </a>
+                  ).
+                </span>
+                <Button size="sm" variant="outline" onClick={() => (setRpm(String(pub.rpm)), pub.rpd != null && setRpd(String(pub.rpd)))}>
+                  Use these
+                </Button>
+              </li>
+            )}
+            {!hasRate && everReported && (
+              <li>
+                Last reported by the provider {fmtTime(account.rlUpdatedAt!)}: {account.rlReqLimit != null && <b className="text-foreground tabular-nums">{fmtNum(account.rlReqLimit)} requests</b>}
+                {account.rlReqLimit != null && account.rlTokLimit != null && " and "}
+                {account.rlTokLimit != null && <b className="text-foreground tabular-nums">{fmtNum(account.rlTokLimit)} tokens</b>} per window.
+              </li>
+            )}
+            {ctx && (
+              <li>
+                Context window: {ctx.known > 0 ? (
+                  <>
+                    <b className="text-foreground tabular-nums">{ctx.min === ctx.max ? fmtCompact(ctx.max) : `${fmtCompact(ctx.min)} to ${fmtCompact(ctx.max)}`}</b> tokens, published for {ctx.known} of {ctx.models} models
+                  </>
+                ) : (
+                  "this provider doesn't publish it for its models"
+                )}
+                .
+              </li>
+            )}
+            {!pub && !hasRate && !everReported && (
+              <li>
+                This provider doesn't publish account-wide limits. Gateway learns each model's limit from the answers and rests a model for a while when it hits one. Copy the numbers from your provider's dashboard into the boxes above to have them enforced.
+              </li>
+            )}
+          </ul>
         </div>
         {pct != null && (
           <div className="space-y-1">

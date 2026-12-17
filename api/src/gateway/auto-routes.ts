@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { accountModels, accounts, appSettings, routes, routeTargets } from "../db/schema.js";
+import { accountModels, accounts, appSettings, providers as providersTable, routes, routeTargets } from "../db/schema.js";
 import { accessAllows } from "../providers/types.js";
 import { checkAccount, checkState } from "./model-check.js";
 import { CATEGORIES, NON_CHAT, candidatePool, strength, suggestRoutes } from "./route-planner.js";
@@ -124,7 +124,7 @@ export async function rebuildAutoRoutes(force = false): Promise<AutoState> {
       await replaceTargets(row.id, cat.targets);
       next.created.push(cat.alias);
     } else if (!existing.auto) {
-      next.kept.push(cat.alias);
+      if (!next.kept.includes(cat.alias)) next.kept.push(cat.alias);
     } else {
       const now = await db.select().from(routeTargets).where(eq(routeTargets.routeId, existing.id)).orderBy(asc(routeTargets.position));
       const same = existing.strategy === cfg.strategy && now.length === cat.targets.length && now.every((t, i) => t.providerId === cat.targets[i].providerId && t.upstreamModel === cat.targets[i].model);
@@ -142,6 +142,67 @@ export async function rebuildAutoRoutes(force = false): Promise<AutoState> {
   }
   await write("auto-routes-state", next);
   return next;
+}
+
+export interface RerouteResult {
+  alias: string;
+  changed: boolean;
+  added: string[];
+  removed: string[];
+  note: string;
+}
+
+const label = (t: { providerId: number; model: string }, names: Map<number, string>) => `${names.get(t.providerId) ?? "provider"}/${t.model}`;
+
+/**
+ * Re-rank one route on demand, whoever made it (clicking the button is the consent).
+ * - A route named after a use case (best, coding, reasoning...) is rebuilt from today's tested models, like the automatic ones.
+ * - Any other route keeps its own models: they are put in order of strength, and ones that no longer work are dropped.
+ */
+export async function rerouteRoute(routeId: number): Promise<RerouteResult | null> {
+  const [route] = await db.select().from(routes).where(eq(routes.id, routeId));
+  if (!route) return null;
+  const names = new Map((await db.select().from(providersTable)).map((p) => [p.id, p.name]));
+  const now = await db.select().from(routeTargets).where(eq(routeTargets.routeId, routeId)).orderBy(asc(routeTargets.position));
+  const cat = CATEGORIES.find((c) => c.alias === route.alias);
+  const cfg = await getAutoConfig();
+  let next: { providerId: number; model: string }[];
+  let note: string;
+  if (cat) {
+    const pool = await candidatePool();
+    if (!pool.length) return { alias: route.alias, changed: false, added: [], removed: [], note: "No tested models yet. Run “Sync & check models” on the Accounts page first." };
+    const suggestion = await suggestRoutes({ mode: cfg.mode, categories: [cat.id], custom: [], per: cfg.per, tiers: ["all"], safetyNet: true });
+    next = suggestion.categories[0]?.targets ?? [];
+    note = suggestion.note ?? "Rebuilt from your tested models.";
+  } else {
+    const working = new Set((await candidatePool({ testedOnly: false })).map((c) => c.key));
+    next = now.filter((t) => working.has(`${t.providerId}:${t.upstreamModel}`)).map((t) => ({ providerId: t.providerId, model: t.upstreamModel })).sort((a, b) => strength(b.model) - strength(a.model));
+    note = "Kept your models, put the strongest first and dropped any that no longer work.";
+  }
+  if (!next.length) return { alias: route.alias, changed: false, added: [], removed: [], note: "Nothing suitable was found, so the route was left as it is." };
+  const before = new Map(now.map((t) => [`${t.providerId}:${t.upstreamModel}`, t]));
+  const after = new Map(next.map((t) => [`${t.providerId}:${t.model}`, t]));
+  const added = next.filter((t) => !before.has(`${t.providerId}:${t.model}`)).map((t) => label(t, names));
+  const removed = now.filter((t) => !after.has(`${t.providerId}:${t.upstreamModel}`)).map((t) => label({ providerId: t.providerId, model: t.upstreamModel }, names));
+  const same = now.length === next.length && now.every((t, i) => t.providerId === next[i].providerId && t.upstreamModel === next[i].model);
+  if (same) return { alias: route.alias, changed: false, added: [], removed: [], note: "Already the best order. Nothing to change." };
+  await replaceTargets(routeId, next);
+  return { alias: route.alias, changed: true, added, removed, note };
+}
+
+/** Re-rank every route: the automatic ones in one pass (one AI ranking), your own one by one. */
+export async function rerouteAll(): Promise<RerouteResult[]> {
+  const before = await db.select().from(routes);
+  const mine = before.filter((r) => !r.auto);
+  const out: RerouteResult[] = [];
+  const stateBefore = await getAutoState();
+  const state = await rebuildAutoRoutes(true);
+  for (const alias of [...state.created, ...state.updated]) out.push({ alias, changed: true, added: [], removed: [], note: stateBefore.builtAt ? "Rebuilt from your tested models." : "Created." });
+  for (const r of mine) {
+    const res = await rerouteRoute(r.id);
+    if (res) out.push(res);
+  }
+  return out;
 }
 
 const MIN_GAP_MS = 5 * 60_000; // an AI ranking costs tokens: not more often than this on its own

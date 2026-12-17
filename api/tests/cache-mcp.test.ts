@@ -82,11 +82,15 @@ describe("MCP server", () => {
     expect((await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
     const names = (await rpc("tools/list")).result.tools.map((t: { name: string }) => t.name);
     expect(names).toContain("list_routes");
+    expect(names).toContain("free_models");
+    expect(names).not.toContain("reroute");
     expect(names).not.toContain("add_route_model");
     expect((await rpc("tools/call", { name: "set_route_enabled", arguments: { route: "coding", enabled: false } })).error.message).toContain("admin");
     expect((await rpc("tools/call", { name: "list_routes" })).result.content[0].text).toContain("Mock/m");
     expect((await rpc("tools/call", { name: "usage_summary" })).result.isError).toBeUndefined();
     expect((await rpc("tools/call", { name: "list_resting" })).result.isError).toBeUndefined();
+    expect((await rpc("tools/call", { name: "free_models" })).result.isError).toBeUndefined();
+    expect((await rpc("tools/call", { name: "reroute" })).error.message).toContain("admin");
     expect((await rpc("tools/call", { name: "recent_requests", arguments: { limit: 2 } })).result.content[0].text).toContain("coding");
   });
 

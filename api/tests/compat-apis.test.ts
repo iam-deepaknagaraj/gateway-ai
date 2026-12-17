@@ -134,5 +134,6 @@ describe("merged answers", () => {
     await ask({ tools: [{ type: "function", function: { name: "f", parameters: {} } }] });
     expect(sent).toHaveLength(1);
     expect((await post("/v1/chat/completions", { model: "merge/nope", messages: [] })).status).toBe(404);
+    expect((await post("/v1/chat/completions", { model: "fusion/nope", messages: [] })).status).toBe(404);
   });
 });

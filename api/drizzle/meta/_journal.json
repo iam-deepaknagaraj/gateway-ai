@@ -148,6 +148,20 @@
       "when": 1797437494851,
       "tag": "0020_whole_zarek",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797493996685,
+      "tag": "0021_lethal_spencer_smythe",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797495161870,
+      "tag": "0022_tough_monster_badoon",
+      "breakpoints": true
     }
   ]
 }

@@ -104,6 +104,30 @@ describe("automatic routes", () => {
     await settle();
     expect((await routesNow()).map((r) => r.alias).sort()).toEqual(["coding", "reasoning"]);
   });
+
+  it("re-routes one route on demand, even one you edited", async () => {
+    const coding = await route("coding");
+    expect(await models("coding")).toEqual(["llama-70b"]);
+    const res = await (await app.request(`/api/routes/${coding.id}/reroute`, { method: "POST" })).json();
+    expect(res).toMatchObject({ alias: "coding", changed: true });
+    expect(await models("coding")).toContain("devstral-70b");
+    expect((await app.request("/api/routes/99999/reroute", { method: "POST" })).status).toBe(404);
+  });
+
+  it("re-orders a route of your own and drops models that no longer work", async () => {
+    const made = await (await app.request("/api/routes", j({ alias: "mine", strategy: "priority", targets: [{ providerId, upstreamModel: "ghost-model" }, { providerId, upstreamModel: "llama-70b" }, { providerId, upstreamModel: "devstral-70b" }] }))).json();
+    const res = await (await app.request(`/api/routes/${made.id}/reroute`, { method: "POST" })).json();
+    expect(res.changed).toBe(true);
+    expect(res.removed.join()).toContain("ghost-model");
+    expect(await models("mine")).not.toContain("ghost-model");
+    expect((await models("mine")).length).toBe(2);
+  });
+
+  it("re-routes everything at once", async () => {
+    const res = await (await app.request("/api/routes/reroute-all", { method: "POST" })).json();
+    expect(Array.isArray(res.routes)).toBe(true);
+    expect(res.routes.length).toBeGreaterThan(0);
+  });
 });
 
 describe("a model that rejects the request", () => {

@@ -17,12 +17,47 @@ const textOf = (content: unknown): string | null => {
   return null; // images and the like are left alone
 };
 
+/** Which tool results count as old: the same boundary for every step that trims them. */
+function oldResults(msgs: Msg[]) {
+  const results = msgs.flatMap((m, i) => (m.role === "tool" || m.role === "function" ? [i] : []));
+  return new Set(results.slice(0, Math.floor(Math.max(0, results.length - KEEP_RECENT) / STEP) * STEP));
+}
+
+const REPEAT_MIN = 400; // characters; short results are cheaper to repeat than to explain
+
+/**
+ * An agent often reads the same file or runs the same command again, and every copy is sent on every step. An older result that
+ * is word for word the same as an earlier one is replaced by a short pointer to it. The first copy and the newest results stay whole.
+ */
+export function dropRepeats(body: Record<string, unknown>): { body: Record<string, unknown>; savedTokens: number } {
+  const same = { body, savedTokens: 0 };
+  if (!Array.isArray(body.messages)) return same;
+  const msgs = body.messages as Msg[];
+  const old = oldResults(msgs);
+  if (!old.size) return same;
+  const seen = new Set<string>();
+  let saved = 0;
+  const messages = msgs.map((m, i) => {
+    if (m.role !== "tool" && m.role !== "function") return m;
+    const text = textOf(m.content);
+    if (text == null || text.length < REPEAT_MIN) return m;
+    if (!seen.has(text)) {
+      seen.add(text);
+      return m;
+    }
+    if (!old.has(i)) return m;
+    const note = `[Same result as an earlier tool message in this conversation (${text.length} characters). ai-routes left the repeat out to save tokens.]`;
+    saved += text.length - note.length;
+    return { ...m, content: note };
+  });
+  return saved > 0 ? { body: { ...body, messages }, savedTokens: Math.round(saved / 4) } : same;
+}
+
 export function shortenToolOutput(body: Record<string, unknown>): { body: Record<string, unknown>; savedTokens: number } {
   const same = { body, savedTokens: 0 };
   if (!Array.isArray(body.messages)) return same;
   const msgs = body.messages as Msg[];
-  const results = msgs.flatMap((m, i) => (m.role === "tool" || m.role === "function" ? [i] : []));
-  const old = new Set(results.slice(0, Math.floor(Math.max(0, results.length - KEEP_RECENT) / STEP) * STEP));
+  const old = oldResults(msgs);
   if (!old.size) return same;
 
   let saved = 0;

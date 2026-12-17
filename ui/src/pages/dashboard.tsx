@@ -2,7 +2,7 @@ import { RouteHealth } from "@/components/route-health"
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { Activity, ArrowRight, Boxes, CircleAlert, CircleCheck, Copy, Gauge, Info, Layers, Network, Rocket, Timer, TriangleAlert, Wallet } from "lucide-react"
-import { BASE_ORIGIN, fmtNum, fmtTime, fmtUsd } from "@/lib/api"
+import { BASE_ORIGIN, fmtCompact, fmtNum, fmtTime, fmtUsd } from "@/lib/api"
 import { useAccounts, useAlerts, useLogs, useProviders, useRoutes, useStats, useWorkingModels } from "@/lib/queries"
 import { motion } from "framer-motion"
 import { CountUp, Stagger, StaggerItem } from "@/components/motion"
@@ -196,7 +196,7 @@ export function DashboardPage() {
       <Stagger className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi icon={Activity} label="Requests (24h)" value={<CountUp value={s?.total ?? 0} format={(n) => fmtNum(Math.round(n))} />} hint={`${fmtNum(s?.ok ?? 0)} succeeded`} />
         <Kpi icon={Gauge} label="Success rate" value={rate == null ? "-" : `${rate}%`} tone={rate == null ? undefined : rate >= 95 ? "good" : rate < 80 ? "bad" : undefined} hint={rate == null ? "no traffic yet" : `${fmtNum((s?.total ?? 0) - (s?.ok ?? 0))} failed${s?.fallbacks ? ` · ${s.fallbacks} saved by fallback` : ""}`} />
-        <Kpi icon={Layers} label="Tokens (24h)" value={<CountUp value={(s?.tokensIn ?? 0) + (s?.tokensOut ?? 0)} format={(n) => fmtNum(Math.round(n))} />} hint={`${fmtNum(s?.tokensIn ?? 0)} in · ${fmtNum(s?.tokensOut ?? 0)} out`} />
+        <Kpi icon={Layers} label="Tokens (24h)" value={<CountUp value={(s?.tokensIn ?? 0) + (s?.tokensOut ?? 0)} format={(n) => fmtCompact(Math.round(n))} />} hint={`${fmtCompact(s?.tokensIn ?? 0)} in · ${fmtCompact(s?.tokensOut ?? 0)} out`} />
         <Kpi icon={Timer} label="Avg latency" value={s ? (s.avgLatencyMs >= 1000 ? `${(s.avgLatencyMs / 1000).toFixed(1)} s` : `${fmtNum(s.avgLatencyMs)} ms`) : "-"} />
       </Stagger>
 

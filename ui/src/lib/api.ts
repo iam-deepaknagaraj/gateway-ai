@@ -63,6 +63,8 @@ export const onError = (e: unknown) => toast.error(e instanceof Error ? e.messag
 export const fmtTime = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "-"
 
+/** 5,459,011 becomes 5.5M, 62,734 becomes 62.7K. */
+export const fmtCompact = (n: number | null | undefined) => (n == null ? "-" : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n))
 export const fmtNum = (n: number | null | undefined) => (n == null ? "-" : n.toLocaleString())
 
 /** Money for small estimates: "$0.0035", "$1.24", "free" when exactly zero. */

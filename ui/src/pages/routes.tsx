@@ -10,8 +10,8 @@ import { useFieldArray, useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
-import { ArrowDown, ArrowUp, ChevronRight, Copy, CopyPlus, FlaskConical, Pencil, Plus, Search, Sparkles, Trash2, X, GitFork } from "lucide-react"
-import { API, api, authHeaders, errorMessage, onError } from "@/lib/api"
+import { ArrowDown, ArrowUp, ChevronRight, Copy, CopyPlus, FlaskConical, Pencil, Plus, RefreshCw, Search, Sparkles, Trash2, X, GitFork } from "lucide-react"
+import { API, api, authHeaders, errorMessage, fmtCompact, onError } from "@/lib/api"
 import { STRATEGY_INFO, type Route, type Strategy } from "@/lib/api-types"
 import { useAccounts, useInvalidate, useProviders, useRoutes } from "@/lib/queries"
 import { ConfirmDialog, copy, EmptyState, PageHeader } from "@/components/common"
@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
 const schema = z.object({
@@ -33,7 +34,9 @@ const schema = z.object({
     .string()
     .min(1, "Alias is required")
     .regex(/^[^/\s]+$/, "No spaces or '/' allowed"),
-  strategy: z.enum(["priority", "round-robin", "least-used", "free-first", "fastest", "cheapest", "adaptive"]),
+  strategy: z.enum(["priority", "round-robin", "least-used", "free-first", "fastest", "cheapest", "adaptive", "quota"]),
+  maxTokens: z.string().regex(/^\d*$/, "Whole numbers only"),
+  concise: z.boolean(),
   targets: z
     .array(z.object({ providerId: z.string().min(1, "Pick a provider"), upstreamModel: z.string().min(1, "Model id required"), accountId: z.string() }))
     .min(1, "Add at least one target"),
@@ -52,9 +55,11 @@ function RouteDialog({ onClose, editing, template }: { onClose: () => void; edit
       ? {
           alias: editing ? editing.alias : `${template!.alias}-copy`,
           strategy: (editing ?? template)!.strategy,
+          maxTokens: (editing ?? template)!.maxTokens ? String((editing ?? template)!.maxTokens) : "",
+          concise: (editing ?? template)!.concise ?? false,
           targets: (editing ?? template)!.targets.map((t) => ({ providerId: String(t.providerId), upstreamModel: t.upstreamModel, accountId: t.accountId ? String(t.accountId) : "any" })),
         }
-      : { alias: "", strategy: "priority", targets: [{ providerId: "", upstreamModel: "", accountId: "any" }] },
+      : { alias: "", strategy: "priority", maxTokens: "", concise: false, targets: [{ providerId: "", upstreamModel: "", accountId: "any" }] },
   })
   const targets = useFieldArray({ control: form.control, name: "targets" })
   const watched = form.watch("targets")
@@ -63,6 +68,8 @@ function RouteDialog({ onClose, editing, template }: { onClose: () => void; edit
     mutationFn: (v: Values) => {
       const payload = {
         strategy: v.strategy,
+        maxTokens: v.maxTokens ? Number(v.maxTokens) : null,
+        concise: v.concise,
         targets: v.targets.map((t) => ({ providerId: Number(t.providerId), upstreamModel: t.upstreamModel, accountId: t.accountId === "any" ? null : Number(t.accountId) })),
       }
       return editing ? api(`/api/routes/${editing.id}`, { method: "PATCH", json: payload }) : api("/api/routes", { method: "POST", json: { alias: v.alias, ...payload } })
@@ -91,6 +98,16 @@ function RouteDialog({ onClose, editing, template }: { onClose: () => void; edit
             <TextField control={form.control} name="alias" label="Alias" required placeholder="smart" description="What clients send as `model`." />
           )}
           <SelectField control={form.control} name="strategy" label="Strategy" options={STRATEGIES} />
+          <div className="grid gap-3 rounded-xl border bg-muted/30 p-3 sm:grid-cols-2">
+            <TextField control={form.control} name="maxTokens" label="Answer length limit (tokens)" placeholder="no limit" description="Used when a request sets none. Stops runaway replies and saves output tokens." />
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-3">
+                <Switch id="route-concise" checked={form.watch("concise")} onCheckedChange={(on) => form.setValue("concise", on, { shouldDirty: true })} />
+                <Label htmlFor="route-concise">Ask for short answers</Label>
+              </div>
+              <p className="text-sm text-muted-foreground">Adds a one-line note asking the model to skip preambles. Usually 10 to 30% fewer output tokens, but it changes the style.</p>
+            </div>
+          </div>
 
           <div className="space-y-3">
             <div className="text-sm font-medium">Targets (in priority order)</div>
@@ -174,6 +191,29 @@ export function RoutesPage() {
     onSuccess: () => invalidate("routes", "models"),
     onError,
   })
+  // Re-rank one route (or all) from today's tested models, and say what moved.
+  type Rerouted = { alias: string; changed: boolean; added: string[]; removed: string[]; note: string }
+  const say = (r: Rerouted) => {
+    if (!r.changed) return toast.message(`${r.alias}: ${r.note}`)
+    toast.success(`${r.alias} updated${r.added.length ? `. Added ${r.added.slice(0, 3).join(", ")}${r.added.length > 3 ? ` and ${r.added.length - 3} more` : ""}` : ""}${r.removed.length ? `. Removed ${r.removed.length}` : ""}`)
+  }
+  const rerouteOne = useMutation({
+    mutationFn: (id: number) => api<Rerouted>(`/api/routes/${id}/reroute`, { method: "POST" }),
+    onSuccess: (r) => {
+      invalidate("routes", "models")
+      say(r)
+    },
+    onError,
+  })
+  const rerouteAll = useMutation({
+    mutationFn: () => api<{ routes: Rerouted[] }>("/api/routes/reroute-all", { method: "POST" }),
+    onSuccess: (r) => {
+      invalidate("routes", "models")
+      const n = r.routes.filter((x) => x.changed).length
+      toast.success(n ? `${n} of ${r.routes.length} routes updated` : "All routes are already in the best order")
+    },
+    onError,
+  })
   const remove = useMutation({
     mutationFn: (id: number) => api(`/api/routes/${id}`, { method: "DELETE" }),
     onSuccess: () => {
@@ -218,6 +258,9 @@ export function RoutesPage() {
     <>
       <PageHeader title="Routes" description="A route is a model name you call, like best or fast. It tries its models in order, falls back automatically and keeps a conversation on one model. Open a route to see its models.">
         <AgentTestButton />
+        <Button variant="outline" disabled={!all.length || rerouteAll.isPending} onClick={() => rerouteAll.mutate()} title="Re-rank every route with your currently tested models, so better models that were added since move up">
+          {rerouteAll.isPending ? <Spinner /> : <RefreshCw />} Re-route all
+        </Button>
         <Button variant="outline" disabled={!accounts.data?.length} onClick={() => setSuggesting(true)}>
           <Sparkles /> Suggest routes
         </Button>
@@ -311,6 +354,7 @@ export function RoutesPage() {
                       )}
                       <span className="block truncate text-xs text-muted-foreground">
                         {pName(t.providerId)} · {aName(t.accountId)}
+                        {t.context != null && <span title="Largest prompt plus reply this model accepts, as the provider reports it"> · {fmtCompact(t.context)} context</span>}
                       </span>
                     </span>
                     <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums" title="Last 6 hours">
@@ -333,19 +377,24 @@ export function RoutesPage() {
                   {probe.state === "running" ? "Sending a test message through this route…" : probe.text}
                 </p>
               )}
-              <DialogFooter className="sm:justify-between">
-                <Button variant="ghost" onClick={() => setDel(open)}>
-                  <Trash2 /> Delete
+              <DialogFooter className="items-center sm:justify-between">
+                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={() => setDel(open)} aria-label="Delete route" title="Delete route">
+                  <Trash2 />
                 </Button>
-                <span className="flex flex-wrap gap-2">
+                <span className="flex flex-wrap items-center justify-end gap-2">
+                  <span className="flex items-center rounded-lg border bg-muted/30 p-0.5">
+                    <Button variant="ghost" size="icon-sm" onClick={() => copy(open.alias, `Copied "${open.alias}"`)} aria-label="Copy the route name" title="Copy the route name">
+                      <Copy />
+                    </Button>
+                    <Button variant="ghost" size="icon-sm" onClick={() => { setDialog({ editing: null, template: open }); setOpenId(null) }} aria-label="Duplicate this route" title="Duplicate this route">
+                      <CopyPlus />
+                    </Button>
+                  </span>
+                  <Button variant="outline" disabled={rerouteOne.isPending} onClick={() => rerouteOne.mutate(open.id)} title="Put the best of your tested models first. Routes named best, coding, reasoning and so on are rebuilt; your own routes keep their models and are re-ordered.">
+                    {rerouteOne.isPending ? <Spinner /> : <RefreshCw />} Re-route
+                  </Button>
                   <Button variant="outline" disabled={probe?.state === "running" || !open.enabled || !open.targets.length} onClick={() => void testRoute(open)}>
                     <FlaskConical /> Test
-                  </Button>
-                  <Button variant="outline" onClick={() => { setDialog({ editing: null, template: open }); setOpenId(null) }}>
-                    <CopyPlus /> Duplicate
-                  </Button>
-                  <Button variant="outline" onClick={() => copy(open.alias, `Copied "${open.alias}"`)}>
-                    <Copy /> Copy name
                   </Button>
                   <Button onClick={() => { setDialog({ editing: open }); setOpenId(null) }}>
                     <Pencil /> Edit

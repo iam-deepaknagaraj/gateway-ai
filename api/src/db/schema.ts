@@ -33,6 +33,7 @@ export const usageLogs = pgTable("usage_logs", {
   status: integer("status").notNull(),
   upstreamModel: text("upstream_model"), // the model that was actually called; `model` is what the client asked for
   latencyMs: integer("latency_ms").notNull(),
+  ttftMs: integer("ttft_ms"), // streamed answers only: time until the first words arrived
   tokensIn: integer("tokens_in"),
   tokensOut: integer("tokens_out"),
   error: text("error"),
@@ -41,7 +42,9 @@ export const usageLogs = pgTable("usage_logs", {
   picked: text("picked"), // for the "auto" model: which route was chosen, and why
   tokenParts: jsonb("token_parts").$type<{ system: number; tools: number; history: number; toolResults: number; latest: number }>(), // estimated
   notes: text("notes"), // what the gateway did to help: tool call repaired, hand-over note added
-  savedTokens: integer("saved_tokens"), // estimated input tokens left out by shortening old tool output
+  savedTokens: integer("saved_tokens"), // estimated tokens not spent: the sum of `savings`
+  savedUsd: doublePrecision("saved_usd"), // what the tokens in `savings` would have cost as input; null when the model has no known price
+  savings: jsonb("savings").$type<{ toolOutput?: number; tools?: number; repeats?: number; cache?: number }>(), // the same, by what saved them
   conversation: text("conversation"), // a hash that groups the requests of one conversation; holds no words
 }, (t) => [index("usage_logs_account_ts").on(t.accountId, t.ts), index("usage_logs_key_ts").on(t.gatewayKeyId, t.ts)]);
 
@@ -51,6 +54,8 @@ export const routes = pgTable("routes", {
   strategy: text("strategy").notNull().default("priority"),
   enabled: boolean("enabled").notNull().default(true),
   auto: boolean("auto").notNull().default(false), // created by "Automatic routes", which may rebuild it
+  maxTokens: integer("max_tokens"), // default cap on the length of an answer, for requests that set none (null = no cap)
+  concise: boolean("concise").notNull().default(false), // add a short "answer briefly" note to requests
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

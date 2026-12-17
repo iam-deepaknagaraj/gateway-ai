@@ -1,10 +1,11 @@
 import { Hono, type Context } from "hono";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { accounts, gatewayKeys, providers, usageLogs } from "../db/schema.js";
+import { accounts, gatewayKeys, providers, routes, usageLogs } from "../db/schema.js";
 import { decrypt, sha256 } from "../lib/crypto.js";
 import { signedIn } from "../lib/browser-session.js";
-import { shortenToolOutput, shortenTools } from "../gateway/shorten.js";
+import { dropRepeats, shortenToolOutput, shortenTools } from "../gateway/shorten.js";
+import { applyRouteDefaults } from "../gateway/route-defaults.js";
 import { keepFailed } from "../gateway/replay.js";
 import { dropEmptyTurns } from "../gateway/empty-turns.js";
 import { getSaver } from "../lib/app-settings.js";
@@ -22,7 +23,7 @@ import { firstReplySeconds, modelRejected, shouldFallback, tooBigForProvider, pr
 import { getAdapter } from "../providers/registry.js";
 import { chatToCompletion, completionStream, completionToChat, promptOf } from "../gateway/completions.js";
 import { anthropicErrorType, anthropicToOpenAI, openAIErrorMessage, openAIStreamToAnthropic, openAIStreamToResponses, openAIToAnthropic, openAIToResponses, responsesToOpenAI } from "../gateway/compat.js";
-import { checkKey, costOf, estimateTokens, hasImages, modelAllowedForKey, parseRateHeaders, touchKey } from "../gateway/limits.js";
+import { checkKey, costOf, estimateTokens, inputCost, hasImages, modelAllowedForKey, parseRateHeaders, touchKey } from "../gateway/limits.js";
 
 type Env = { Variables: { keyId: number | null; key: typeof gatewayKeys.$inferSelect } };
 export const v1 = new Hono<Env>();
@@ -121,8 +122,18 @@ v1.use("*", async (c, next) => {
   if (!key) return next();
   const hit = cached(key);
   if (hit) {
-    const model = String((JSON.parse(raw) as { model?: unknown }).model ?? "");
-    await db.insert(usageLogs).values({ gatewayKeyId: c.get("keyId"), accountId: null, model, status: 200, latencyMs: 0, picked: "from cache" });
+    const sent = JSON.parse(raw) as Record<string, unknown>;
+    const model = String(sent.model ?? "");
+    // what this request would have cost: the provider's own count when the saved answer has one, else an estimate
+    const usage = (() => {
+      try {
+        return (JSON.parse(hit.body) as { usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }).usage;
+      } catch {
+        return undefined;
+      }
+    })();
+    const saved = Math.max(1, usage?.total_tokens ?? (usage?.prompt_tokens ?? estimateTokens(sent)) + (usage?.completion_tokens ?? Math.round(hit.body.length / 4)));
+    await db.insert(usageLogs).values({ gatewayKeyId: c.get("keyId"), accountId: null, model, status: 200, latencyMs: 0, picked: "from cache", savedTokens: saved, savings: { cache: saved } });
     return new Response(hit.body, { headers: [...hit.headers, ["x-ai-routes-cache", "hit"]] });
   }
   await next();
@@ -344,6 +355,19 @@ async function pause(c: Context, retryInMs: number | undefined) {
   return !c.req.raw.signal.aborted;
 }
 
+/** A route's answer defaults, looked up by name and kept for a few seconds so a busy route costs no extra query per request. */
+const defaultsCache = new Map<string, { at: number; value: { maxTokens: number | null; concise: boolean } | null }>();
+export const clearRouteDefaults = () => defaultsCache.clear();
+async function routeDefaults(alias: string) {
+  const key = alias.toLowerCase();
+  const hit = defaultsCache.get(key);
+  if (hit && Date.now() - hit.at < 5000) return hit.value;
+  const [row] = await db.select({ maxTokens: routes.maxTokens, concise: routes.concise }).from(routes).where(sql`lower(${routes.alias}) = ${key}`).limit(1);
+  const value = row && (row.maxTokens || row.concise) ? row : null;
+  defaultsCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
 /** Shared by /v1/chat/completions (keyId = gateway key) and the admin playground (keyId = null). */
 export type ChatStatus = (e: Record<string, unknown>) => void;
 
@@ -353,7 +377,7 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
 
   if (MERGE.test(model)) {
     const route = model.replace(MERGE, "");
-    if (!(await listRouteAliases()).some((a) => a.toLowerCase() === route.toLowerCase())) return c.json(oaiError(`"merge/" goes before a route name, and there is no route "${route}"`), 404);
+    if (!(await listRouteAliases()).some((a) => a.toLowerCase() === route.toLowerCase())) return c.json(oaiError(`"merge/" and "fusion/" go before a route name, and there is no route "${route}"`), 404);
     const found = await resolve(route, { tokens: estimateTokens(body) });
     // one model from each provider where possible, so the drafts really differ
     const seen = new Set<number>();
@@ -364,26 +388,33 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
   body = dropEmptyTurns(body);
   const asked = body;
   const saver = await getSaver();
-  const shortened = saver.shortenToolOutput ? shortenToolOutput(body) : { body, savedTokens: 0 };
-  if (saver.trimTools) {
-    const slimmed = shortenTools(shortened.body);
-    shortened.body = slimmed.body;
-    shortened.savedTokens += slimmed.savedTokens;
-  }
-  body = shortened.body;
+  // Each step reports what it left out, so the Savings page can say which one earned it.
+  const savings: { toolOutput?: number; tools?: number; repeats?: number } = {};
+  const step = (name: keyof typeof savings, run: (b: Record<string, unknown>) => { body: Record<string, unknown>; savedTokens: number }) => {
+    const r = run(body);
+    body = r.body;
+    if (r.savedTokens > 0) savings[name] = r.savedTokens;
+  };
+  if (saver.dropRepeats) step("repeats", dropRepeats);
+  if (saver.shortenToolOutput) step("toolOutput", shortenToolOutput);
+  if (saver.trimTools) step("tools", shortenTools);
+  const shortened = { savedTokens: Object.values(savings).reduce((a, b) => a + b, 0) };
   if (body.n === 1) delete body.n; // the default anyway, and some models refuse the field
   const parts = tokenParts(body);
   let picked: string | null = null; // for "auto": the route chosen, and why
 
   const threadId = conversationId(keyId, body);
   let lastLogId: number | undefined; // the failure a kept copy of the request belongs to
-  const log = (started: number, status: number, accountId: number | null, extra: Partial<typeof usageLogs.$inferInsert> = {}) =>
-    db
+  const log = async (started: number, status: number, accountId: number | null, extra: Partial<typeof usageLogs.$inferInsert> = {}) => {
+    const ok = status < 300;
+    const savedUsd = ok && accountId && shortened.savedTokens > 0 && extra.upstreamModel ? await inputCost(accountId, extra.upstreamModel, shortened.savedTokens).catch(() => null) : null;
+    return db
       .insert(usageLogs)
-      .values({ gatewayKeyId: keyId, accountId, model, status, latencyMs: Date.now() - started, picked, conversation: threadId, ...(status < 300 ? { tokenParts: parts, savedTokens: shortened.savedTokens } : {}), ...extra })
+      .values({ gatewayKeyId: keyId, accountId, model, status, latencyMs: Date.now() - started, picked, conversation: threadId, ...(ok ? { tokenParts: parts, savedTokens: shortened.savedTokens, savings, savedUsd } : {}), ...extra })
       .returning({ id: usageLogs.id })
       .then((rows) => void (lastLogId = rows[0]?.id))
       .catch((e) => console.error("usage log failed", e));
+  };
 
   let target = model;
   let conversation: string | null = null;
@@ -401,6 +432,10 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
       picked = `${choice.route} · ${choice.why}`;
     }
   }
+
+  // a route may cap the length of answers or ask for brief ones
+  const defaults = await routeDefaults(target);
+  if (defaults) body = applyRouteDefaults(body, defaults);
 
   const thread = conversationId(keyId, body);
   const wanted = { vision: hasImages(body), tokens: estimateTokens(body), tools: Array.isArray(body.tools) && body.tools.length > 0, prefer: isFollowUp(body) ? pinned(thread, target) : undefined };
@@ -429,11 +464,12 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
     const fallbackCount = attempts++;
     const started = Date.now();
     let upstream: Response;
+    let firstWordsMs: number | null = null; // streamed answers: how long until the first words
     const who = { provider: cand.provider.name, model: cand.upstreamModel, account: cand.account.label, accountId: cand.accountId, attempt: fallbackCount + 1 };
     onStatus?.({ type: "try", ...who });
     // A provider that doesn't start answering gets a time limit, but only while there is something else to try.
     const slow = new AbortController();
-    const seconds = Number(process.env.FIRST_REPLY_SECONDS) || firstReplySeconds(body.stream === true, estimateTokens(body));
+    const seconds = Number(process.env.FIRST_REPLY_SECONDS) || saver.firstReplySeconds || firstReplySeconds(body.stream === true, estimateTokens(body));
     const answering = `${cand.provider.id}:${cand.upstreamModel}`;
     const noted = needsNote(thread, answering, body);
     const timer = fallbackCount + 1 < Math.min(MAX_ATTEMPTS, resolved.candidates.length) ? setTimeout(() => slow.abort(new Error(`No reply within ${seconds} seconds`)), seconds * 1000) : undefined;
@@ -448,6 +484,7 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
       });
       // a stream that opens and then stays silent is as slow as one that never opens
       if (body.stream === true && upstream.ok) upstream = await untilFirstData(upstream, AbortSignal.any([c.req.raw.signal, slow.signal]));
+      firstWordsMs = Date.now() - started;
     } catch (e) {
       if (c.req.raw.signal.aborted) return c.body(null, 499 as 400); // client went away: no penalty
       onStatus?.({ type: "fail", ...who, status: 502, message: "could not reach the provider", more: fallbackCount + 1 < Math.min(MAX_ATTEMPTS, resolved.candidates.length) });
@@ -516,7 +553,7 @@ export async function handleChat(c: Context, keyId: number | null, body: Record<
           const m = [...tail.matchAll(/"prompt_tokens":\s*(\d+)[^}]*?"completion_tokens":\s*(\d+)/g)].pop();
           const tin = m ? +m[1] : null;
           const tout = m ? +m[2] : null;
-          void costOf(cand.accountId, cand.upstreamModel, tin, tout).then((cost) => log(started, 200, cand.accountId, { upstreamModel: cand.upstreamModel, tokensIn: tin, tokensOut: tout, fallbackCount, cost, notes: notes.join("; ") || null }));
+          void costOf(cand.accountId, cand.upstreamModel, tin, tout).then((cost) => log(started, 200, cand.accountId, { upstreamModel: cand.upstreamModel, ttftMs: firstWordsMs, tokensIn: tin, tokensOut: tout, fallbackCount, cost, notes: notes.join("; ") || null }));
         },
       });
       const reply = offered.size ? upstream.body.pipeThrough(repairStream(offered, repaired)) : upstream.body;

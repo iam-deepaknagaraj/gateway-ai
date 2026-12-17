@@ -125,13 +125,16 @@ export function CompareView() {
           const r = results[i]
           return (
             <Card key={i} className="min-w-0">
-              <CardHeader className="flex-row items-center justify-between gap-2 border-b pb-3">
-                <ModelPicker models={list} value={m} onChange={(v) => setPick(i, v)} />
-                {picked.length > 2 && (
-                  <Button variant="ghost" size="icon-sm" aria-label="Remove column" onClick={() => { setPicked((c) => c.filter((_, j) => j !== i)); setResults((c) => c.filter((_, j) => j !== i)) }}>
-                    <X />
-                  </Button>
-                )}
+              <CardHeader className="border-b pb-3">
+                <div className="flex w-full items-center gap-2">
+                  <Badge variant="secondary" className="shrink-0 tabular-nums">{i + 1}</Badge>
+                  <ModelPicker models={list} value={m} onChange={(v) => setPick(i, v)} className="min-w-0 flex-1 justify-between border bg-muted/30 text-sm" />
+                  {picked.length > 2 && (
+                    <Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-destructive" aria-label="Remove column" title="Remove column" onClick={() => { setPicked((c) => c.filter((_, j) => j !== i)); setResults((c) => c.filter((_, j) => j !== i)) }}>
+                      <X />
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="space-y-3 pt-4 text-sm">
                 {!r || r.state === "idle" ? (

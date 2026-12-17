@@ -100,7 +100,7 @@ curl http://localhost:3000/v1/chat/completions \
 docker run -d --name gateway-ai -p 3000:3000 -e ADMIN_TOKEN=choose-a-long-random-string -v gateway-data:/data thedeepaknagaraj/gateway-ai:latest
 ```
 
-`ADMIN_TOKEN` must be at least 16 characters. To use another port on your computer, change the **left** number: `-p 3001:3000` serves it at http://localhost:3001 (Gateway itself always listens on 3000 inside the container).
+`ADMIN_TOKEN` must be at least 4 characters (longer is safer, because it also works as an admin password for scripts). To use another port on your computer, change the **left** number: `-p 3001:3000` serves it at http://localhost:3001 (Gateway itself always listens on 3000 inside the container).
 
 The image is on [Docker Hub](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai) for Intel and Apple-silicon/ARM computers, and also at `ghcr.io/iam-deepaknagaraj/gateway-ai`. The database, encryption key and daily backups live in the `gateway-data` volume. To build it yourself instead, copy `.env.example` to `.env`, set `ADMIN_TOKEN` and run `docker compose up -d --build`.
 
@@ -129,16 +129,18 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 |---|---|
 | Routes | One name such as `coding` or `fast` standing for an ordered list of models |
 | Automatic routes | Built from the models that passed a test, and kept up to date |
-| 7 strategies | priority, round-robin, least-used, free-first, fastest, cheapest, adaptive |
+| Free-tier limits | what providers publish per model, each linked to its source; an opt-in "Update catalog" button fetches a newer list |
+| 8 strategies | priority, round-robin, least-used, free-first, fastest, cheapest, adaptive, quota |
 | Automatic fallback | Rate limits, errors and slow replies move the request to the next model |
 | Sticky conversations | A conversation stays with the model that answered it |
-| Merged answers | `merge/<route>` combines the drafts of up to three models |
+| Merged answers | `merge/<route>` (also `fusion/<route>`) combines the drafts of up to three models |
+| MCP server | `/mcp`: routes, resting models, requests, usage and free models for assistants; admins can also re-route and edit routes |
 
 ### Providers and tools
 
 | Feature | What it does |
 |---|---|
-| 109 provider presets | 56 with a free tier and 12 that need no key, plus any custom OpenAI-compatible address |
+| 158 provider presets | 64 with a free tier and 19 that need no key (including local runners), plus any custom OpenAI-compatible address |
 | Model checks | Lists and tests each account's models, and switches off what does not work |
 | API styles | OpenAI (chat, responses, embeddings, images, audio), Anthropic Messages, Gemini, Ollama |
 | Editor setup | Copy-ready settings for Cursor, Cline, Continue, Zed, Copilot Chat and more |

@@ -187,5 +187,5 @@ jobs:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ vars.DOCKERHUB_USERNAME }}/gateway-ai
-          short-description: One OpenAI-compatible endpoint for all your AI API keys, subscriptions and free tiers.
+          short-description: "Gateway: your API keys, subscriptions and free tiers behind one OpenAI-compatible endpoint. MIT."
           readme-filepath: docs/DOCKER_HUB.md

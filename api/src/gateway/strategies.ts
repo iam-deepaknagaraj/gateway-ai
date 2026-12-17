@@ -1,4 +1,4 @@
-export const STRATEGIES = ["priority", "round-robin", "least-used", "free-first", "fastest", "cheapest", "adaptive"] as const;
+export const STRATEGIES = ["priority", "round-robin", "least-used", "free-first", "fastest", "cheapest", "adaptive", "quota"] as const;
 export type Strategy = (typeof STRATEGIES)[number];
 
 export interface Rankable {
@@ -9,6 +9,21 @@ export interface Rankable {
   avgMs?: number | null; // average response time of recent successful requests (null = no data yet)
   cost?: number | null; // blended USD per 1M tokens (null = unknown price)
   recent?: { total: number; ok: number; avgMs: number | null } | null; // this model's last few hours
+  headroom?: number | null; // 0 to 1: how much of the account's tightest limit is still free (null = no limit set)
+}
+
+/**
+ * How much room an account has left, as the share of its tightest limit still unused: per minute, per day, tokens per
+ * day and the monthly budget. An account with no limit set has nothing to run short of, so it counts as fully free.
+ */
+export function headroomOf(used: { rpm: number; rpd: number; tpd: number; spent?: number }, limit: { rpm: number | null; rpd: number | null; tpd: number | null; budget?: number | null }): number | null {
+  const shares = [
+    limit.rpm ? 1 - used.rpm / limit.rpm : null,
+    limit.rpd ? 1 - used.rpd / limit.rpd : null,
+    limit.tpd ? 1 - used.tpd / limit.tpd : null,
+    limit.budget ? 1 - (used.spent ?? 0) / limit.budget : null,
+  ].filter((x): x is number => x != null);
+  return shares.length ? Math.max(0, Math.min(...shares)) : null;
 }
 
 /**
@@ -56,6 +71,9 @@ export function orderCandidates<T extends Rankable>(list: T[], strategy: Strateg
       return base.sort(byKnown((x) => x.avgMs));
     case "cheapest":
       return base.sort(byKnown((x) => x.cost));
+    case "quota":
+      // most room first; accounts with no limit set count as fully free; ties keep the route's order
+      return base.sort((a, b) => (b.headroom ?? 1) - (a.headroom ?? 1) || byPriority(a, b));
     case "adaptive":
       return base
         .map((c, rank) => ({ c, score: adaptiveScore(rank, c.recent) }))

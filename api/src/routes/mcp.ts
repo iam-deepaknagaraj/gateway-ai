@@ -9,6 +9,8 @@ import { db } from "../db/client.js";
 import { accounts, gatewayKeys, modelLimits, providers, routes, routeTargets, sessions, usageLogs, users } from "../db/schema.js";
 import { safeEqual } from "../lib/admin-auth.js";
 import { sha256 } from "../lib/crypto.js";
+import { workingModels } from "../gateway/model-overview.js";
+import { rerouteAll, rerouteRoute } from "../gateway/auto-routes.js";
 
 /** keyId set: a gateway key, which only sees its own requests. admin: may change things. */
 type Caller = { keyId: number | null; admin: boolean };
@@ -61,6 +63,23 @@ const TOOLS: Record<string, Tool> = {
   list_routes: {
     description: "The gateway's routes, their strategy and the models in each.",
     run: async () => Promise.all((await db.select().from(routes)).map(async (r) => ({ route: r.alias, enabled: r.enabled, strategy: r.strategy, models: (await targetsOf(r.id)).map((t) => t.name) }))),
+  },
+  free_models: {
+    description: "Models you can use for free right now, with their context size and the limits their provider publishes (when it does).",
+    input: { provider: { type: "string", description: "Only this provider, e.g. Groq" }, limit: { type: "integer", description: "How many, up to 200 (default 50)" } },
+    run: async (a) => {
+      const only = typeof a.provider === "string" ? a.provider.toLowerCase() : "";
+      return (await workingModels())
+        .filter((m) => m.free && (!only || m.providerName.toLowerCase() === only))
+        .slice(0, Math.min(Math.max(Number(a.limit) || 50, 1), 200))
+        .map((m) => ({ model: m.name, tested: m.status === "ok", context: m.contextWindow, limits: m.limits ? { rpm: m.limits.rpm, rpd: m.limits.rpd, tpm: m.limits.tpm, tpd: m.limits.tpd, source: m.limits.source } : null }));
+    },
+  },
+  reroute: {
+    description: "Put the best tested models first again. Give a route name for one route, or leave it out for all of them.",
+    input: { route: { type: "string", description: "Route name; leave out for every route" } },
+    changes: true,
+    run: async (a) => (typeof a.route === "string" && a.route ? rerouteRoute((await routeNamed(a.route)).id) : rerouteAll()),
   },
   list_resting: {
     description: "Models that are resting after an error or a used-up limit, and until when (UTC).",

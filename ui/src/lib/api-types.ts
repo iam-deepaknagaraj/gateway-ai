@@ -1,6 +1,6 @@
 // Mirrors the api's responses (api/src/routes/admin.ts). Kept in sync by hand.
 export type PlanKind = "free" | "subscription" | "paid"
-export type Strategy = "priority" | "round-robin" | "least-used" | "free-first" | "fastest" | "cheapest" | "adaptive"
+export type Strategy = "priority" | "round-robin" | "least-used" | "free-first" | "fastest" | "cheapest" | "adaptive" | "quota"
 
 export type AuthMethod = "bearer" | "api-key" | "x-api-key" | "none"
 export type AuthOption = { id: string; method: AuthMethod; label: string; hint?: string; secretLabel?: string; optional?: boolean; oauth?: "openrouter"; keyUrl?: string }
@@ -34,10 +34,14 @@ export type Account = {
   rlTokRemaining: number | null
   rlResetAt: string | null
   rlUpdatedAt: string | null
+  /** Limits the provider publishes for the whole account, and how big its models' context windows are (detail view only). */
+  freeNote?: { note: string; source: string } | null
+  published?: { rpm: number; rpd: number | null; source: string } | null
+  context?: { models: number; known: number; min: number | null; max: number | null }
 }
 
-export type RouteTarget = { id: number; routeId: number; providerId: number; upstreamModel: string; accountId: number | null; position: number; record?: { total: number; ok: number; avgMs: number | null } | null; agent?: { status: string; note: string | null } | null }
-export type Route = { id: number; alias: string; strategy: Strategy; enabled: boolean; auto?: boolean; createdAt: string; targets: RouteTarget[] }
+export type RouteTarget = { context?: number | null; id: number; routeId: number; providerId: number; upstreamModel: string; accountId: number | null; position: number; record?: { total: number; ok: number; avgMs: number | null } | null; agent?: { status: string; note: string | null } | null }
+export type Route = { id: number; alias: string; strategy: Strategy; enabled: boolean; auto?: boolean; maxTokens?: number | null; concise?: boolean; createdAt: string; targets: RouteTarget[] }
 
 export type GatewayKey = {
   id: number
@@ -104,6 +108,7 @@ export const STRATEGY_INFO: Record<Strategy, string> = {
   adaptive: "The route's order, moving down models that have been failing or slow",
   fastest: "Prefer the account that answered quickest in the last 24h",
   cheapest: "Prefer the model with the lowest listed price (free first)",
+  quota: "Prefer the account with the most of its limits still free",
 }
 
 export type AuthStatus = { authDisabled: boolean; setupRequired: boolean; setupTokenRequired: boolean }
@@ -114,6 +119,6 @@ export type AdminUser = { id: number; username: string; role: Role; totpEnabled:
 export type SecuritySettings = { adminAllowIps: string[]; gatewayAllowIps: string[]; corsOrigins: string[]; yourIp: string }
 export type AuditRow = { id: number; ts: string; actor: string; method: string; path: string; status: number; ip: string | null }
 
-export type WorkingModel = { providerId: number; providerName: string; name: string; model: string; free: boolean; status: "ok" | "untested"; testMs: number | null; testedAt: string | null; accounts: number; accountIds: number[] }
+export type WorkingModel = { providerId: number; providerName: string; name: string; model: string; free: boolean; status: "ok" | "untested"; testMs: number | null; testedAt: string | null; accounts: number; accountIds: number[]; contextWindow: number | null; limits: { rpm?: number; rpd?: number; tpm?: number; tpd?: number; source: string; checked: string; scope: "model" | "account" } | null }
 
 export type TokenParts = { system: number; tools: number; history: number; toolResults: number; latest: number }

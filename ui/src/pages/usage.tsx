@@ -1,6 +1,8 @@
 import { SectionTabs } from "@/components/section-tabs"
 import { Stagger } from "@/components/motion"
 import { Capacity } from "@/components/capacity"
+import { SavingsCard, type Savings } from "@/components/savings-card"
+import { SpeedCard, type Speed } from "@/components/speed-card"
 import { TokenPartsList } from "@/components/token-parts"
 import type { TokenParts } from "@/lib/api-types"
 import { useState } from "react"
@@ -19,6 +21,8 @@ type Report = {
   unit: "hour" | "day"
   totals: Sums & { unpriced: number }
   parts?: TokenParts & { requests: number; saved?: number }
+  savings?: Savings
+  speed?: Speed
   series: (Sums & { at: string })[]
   models: (Sums & { accountId: number | null; requested: string; upstream: string | null; account: string | null; provider: string | null })[]
   accounts: {
@@ -239,6 +243,9 @@ export function UsagePage() {
             <Stat label="Requests" value={fmtNum(r.totals.requests)} hint={`${fmtNum(r.totals.requests - r.totals.ok)} failed`} />
             <Stat label="Estimated cost" value={fmtUsd(r.totals.cost)} hint={r.totals.unpriced ? `${fmtNum(r.totals.unpriced)} requests have no known price` : "from model prices"} />
           </Stagger>
+
+          {r.speed && r.speed.n > 0 && <SpeedCard speed={r.speed} />}
+          {r.savings && r.savings.tokens > 0 && <SavingsCard savings={r.savings} range={days === "0" ? "of all time" : `in the last ${RANGES.find((x) => x.value === days)?.label.toLowerCase() ?? ""}`} />}
 
           {r.parts && r.parts.requests > 0 && (
             <Card className="mb-4">

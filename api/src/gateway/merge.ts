@@ -5,7 +5,8 @@
  */
 type J = Record<string, any>;
 
-export const MERGE = /^merge\//i;
+/** "merge/<route>", also written "fusion/<route>". */
+export const MERGE = /^(merge|fusion)\//i;
 const DRAFTS = 3;
 
 export type Ask = (body: J) => Promise<Response>;

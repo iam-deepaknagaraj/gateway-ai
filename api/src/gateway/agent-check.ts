@@ -103,7 +103,7 @@ export async function agentTargets(onlyDue: boolean) {
   return rows.filter((r) => targets.some((t) => t.providerId === r.providerId && t.model === r.model));
 }
 
-/** One model at a time, so a free tier isn't hit all at once. */
+/** One model at a time per provider, so a free tier isn't hit all at once. */
 export async function checkAgents(opts: { onlyDue?: boolean; limit?: number } = {}) {
   if (agentState.running) return false;
   agentState.running = true;
@@ -111,12 +111,19 @@ export async function checkAgents(opts: { onlyDue?: boolean; limit?: number } = 
   try {
     const list = (await agentTargets(!!opts.onlyDue)).slice(0, opts.limit ?? 50);
     agentState.total = list.length;
-    for (const t of list) {
-      const r = await testAgent(t.accountId, t.model);
-      agentState.done++;
-      if (r?.status === "ok") agentState.ok++;
-      if (r?.status === "fail") agentState.failed++;
-    }
+    // One model at a time per provider, but different providers side by side: a slow one no longer holds up the rest.
+    const byProvider = new Map<number, typeof list>();
+    for (const t of list) byProvider.set(t.providerId, [...(byProvider.get(t.providerId) ?? []), t]);
+    await Promise.all(
+      [...byProvider.values()].map(async (queue) => {
+        for (const t of queue) {
+          const r = await testAgent(t.accountId, t.model);
+          agentState.done++;
+          if (r?.status === "ok") agentState.ok++;
+          if (r?.status === "fail") agentState.failed++;
+        }
+      }),
+    );
     return true;
   } finally {
     agentState.running = false;

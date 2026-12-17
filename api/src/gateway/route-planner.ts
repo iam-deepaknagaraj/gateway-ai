@@ -33,6 +33,7 @@ export interface Candidate {
   model: string;
   free: boolean;
   tested: boolean; // last test passed
+  testMs?: number | null; // how long the last test answer took
 }
 
 export const NON_CHAT = /embed|whisper|tts|rerank|image|flux|stable|diffusion|audio|moderat|guard|transcri|speech|dall|sdxl|midjourney|ocr|translat|reward|safety|parse|detector|:batch$/i;
@@ -56,7 +57,7 @@ export async function candidatePool(opts: { testedOnly?: boolean } = {}): Promis
     const key = `${p.id}:${r.model}`;
     const prev = seen.get(key);
     if (prev && (prev.tested || r.testStatus !== "ok")) continue; // keep one entry per provider+model, preferring a tested one
-    seen.set(key, { key, providerId: p.id, providerName: p.name, accountId: a.id, accountLabel: a.label, model: r.model, free, tested: r.testStatus === "ok" });
+    seen.set(key, { key, providerId: p.id, providerName: p.name, accountId: a.id, accountLabel: a.label, model: r.model, free, tested: r.testStatus === "ok", testMs: r.testMs ?? null });
   }
   return [...seen.values()];
 }
@@ -143,10 +144,28 @@ function trimPool(pool: Candidate[], cats: string[]): Candidate[] {
   return [...keep.values()].slice(0, MAX_POOL);
 }
 
-/** Best models to act as the judge: the strongest ones that last passed a test (or were never tested). */
-export function judgeOrder(pool: Candidate[]): Candidate[] {
-  return [...pool].sort((a, b) => Number(b.tested) - Number(a.tested) || strength(b.model) - strength(a.model));
+/** How long each model took to act as judge, so a slow one is not picked again. In memory: it is learned again after a restart. */
+const judgeMs = new Map<string, number>();
+export const rememberJudge = (c: Pick<Candidate, "providerId" | "model">, ms: number) => void judgeMs.set(`${c.providerId}:${c.model}`, ms);
+
+// Models that think at length, or are so large they answer slowly. Good at many things, bad choices for a quick ranking.
+const SLOW_BY_NAME = /thinking|reason|(^|[-_/:. ])(r1|o1|o3|o4)(?![a-z0-9])|ultra|k2|\d{3}b/i;
+const UNKNOWN_MS = 8000;
+const JUDGE_CAP = 78; // past this a bigger name adds little to a ranking task but a lot of waiting
+
+/**
+ * Models to act as the judge, best first. Ranking a list of model names needs a capable model, not the biggest one, so
+ * strength counts only up to a point and is divided by how long the model usually takes: measured when known (its last
+ * test or last time as judge), otherwise guessed from its name. A model that passed a test comes before one that never did.
+ */
+export function judgeOrder(pool: Candidate[], ms: Map<string, number> = new Map()): Candidate[] {
+  const wait = (c: Candidate) => judgeMs.get(c.key) ?? ms.get(c.key) ?? c.testMs ?? (SLOW_BY_NAME.test(c.model) ? 4 * UNKNOWN_MS : UNKNOWN_MS);
+  const score = (c: Candidate) => Math.min(strength(c.model), JUDGE_CAP) / (1 + wait(c) / 4000);
+  return [...pool].sort((a, b) => Number(b.tested) - Number(a.tested) || score(b) - score(a));
 }
+
+const JUDGE_SECONDS = 30; // a judge that has not answered by then is left for the next one
+const JUDGES_TRIED = 3;
 
 function parseJson(text: string): any {
   const t = text.replace(/```(?:json)?/gi, "").trim();
@@ -182,7 +201,7 @@ Reply with JSON only, no commentary, in exactly this shape: {"categories":{"<cat
     auth: acc.authMethod,
     model: judge.model,
     body: { messages: [{ role: "user", content: prompt }], stream: false, temperature: 0, max_tokens: 4000 },
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(JUDGE_SECONDS * 1000),
   });
   if (!res.ok) return null;
   const j: any = await res.json().catch(() => null);
@@ -262,15 +281,18 @@ export async function suggestRoutes(opts: { mode: "ai" | "heuristic"; categories
   if (opts.mode === "heuristic") return { ...empty, note: "Ranked by model name and size only. No AI was used.", categories: build(byHeuristic) };
 
   const trimmed = trimPool(pool, chosen.map((c) => c.id));
-  const judges = opts.judge ? [trimmed.find((c) => c.providerId === opts.judge!.providerId && c.model === opts.judge!.model) ?? pool.find((c) => c.providerId === opts.judge!.providerId && c.model === opts.judge!.model)].filter(Boolean) as Candidate[] : judgeOrder(pool).slice(0, 3);
+  const judges = opts.judge ? [trimmed.find((c) => c.providerId === opts.judge!.providerId && c.model === opts.judge!.model) ?? pool.find((c) => c.providerId === opts.judge!.providerId && c.model === opts.judge!.model)].filter(Boolean) as Candidate[] : judgeOrder(pool).slice(0, JUDGES_TRIED);
   const tried: string[] = [];
   for (const judge of judges) {
     try {
+      const began = Date.now();
       const ranked = await askJudge(judge, trimmed, variants.map((v) => ({ id: v.id, alias: v.alias, label: v.label, description: v.description })), opts.per);
       if (!ranked || Object.values(ranked).every((a) => a.length === 0)) {
+        rememberJudge(judge, JUDGE_SECONDS * 1000); // a model that fails is as good as slow: it goes last next time
         tried.push(`${judge.model} gave no usable answer`);
         continue;
       }
+      rememberJudge(judge, Date.now() - began);
       return {
         ...empty,
         judge: { model: judge.model, providerName: judge.providerName, accountLabel: judge.accountLabel },

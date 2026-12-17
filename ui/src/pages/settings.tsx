@@ -6,6 +6,7 @@ import { HashTabs } from "@/components/hash-tabs"
 import { UsersPanel } from "@/components/users-panel"
 import { AuditCard } from "@/components/audit-card"
 import { BackupCard } from "@/components/backup-card"
+import { AboutCard } from "@/components/about-card"
 import { SaverCard } from "@/components/saver-card"
 import { SecurityCard } from "@/components/security-card"
 import { api } from "@/lib/api"
@@ -53,6 +54,7 @@ export function SettingsPage() {
             </Card>
 
             {isAdmin && <SaverCard />}
+            <AboutCard />
             {isAdmin && <ReplayCard />}
             {isAdmin && <BackupCard />}
             {isAdmin && <SecurityCard />}

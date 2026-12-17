@@ -2,6 +2,8 @@ import { clearCache } from "../lib/response-cache.js";
 import { getSaver, setSaver } from "../lib/app-settings.js";
 import { agentState, checkAgents, testAgent } from "../gateway/agent-check.js";
 import { knownLimits } from "../gateway/known-limits.js";
+import { catalogInfo, providerNote, updateCatalog } from "../providers/free-limits.js";
+import { checkForUpdate } from "../lib/update-check.js";
 import { BORROWED, resolve } from "../gateway/router.js";
 import { modelRecords } from "../gateway/model-record.js";
 import { limitsFor } from "../gateway/model-limits.js";
@@ -19,7 +21,7 @@ import { PRESETS } from "../providers/presets.js";
 import { ADAPTER_TYPES, getAdapter } from "../providers/registry.js";
 import { AUTH_METHODS, UpstreamError } from "../providers/types.js";
 import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.js";
-import { autoRoutesTick, kickAutoRoutes, autoStatus, getAutoConfig, getAutoState, setAutoConfig } from "../gateway/auto-routes.js";
+import { autoRoutesTick, kickAutoRoutes, autoStatus, rerouteAll, rerouteRoute, getAutoConfig, getAutoState, setAutoConfig } from "../gateway/auto-routes.js";
 import { CATEGORIES, candidatePool, judgeOrder, suggestRoutes } from "../gateway/route-planner.js";
 import { mountSecurity } from "./admin-security.js";
 import { mountOps } from "./admin-ops.js";
@@ -30,7 +32,7 @@ import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, checkAccount, checkAllAccounts, checkState, testAccountModel } from "../gateway/model-check.js";
-import { collectModels, handleChat, passthrough } from "./v1.js";
+import { clearRouteDefaults, collectModels, handleChat, passthrough } from "./v1.js";
 
 // NOTE: admin API is unauthenticated and meant for local use only (server binds to 127.0.0.1).
 export const admin = new Hono();
@@ -121,7 +123,7 @@ function chooseAuth(prov: { type: string; baseUrl: string; name: string }, wante
 }
 
 admin.get("/saver", async (c) => c.json(await getSaver()));
-admin.put("/saver", zValidator("json", z.object({ shortenToolOutput: z.boolean().optional(), responseCache: z.boolean().optional(), trimTools: z.boolean().optional() })), async (c) => {
+admin.put("/saver", zValidator("json", z.object({ shortenToolOutput: z.boolean().optional(), responseCache: z.boolean().optional(), trimTools: z.boolean().optional(), dropRepeats: z.boolean().optional(), firstReplySeconds: z.number().int().min(3).max(300).nullable().optional() })), async (c) => {
   await setSaver({ ...(await getSaver()), ...c.req.valid("json") });
   if (c.req.valid("json").responseCache === false) clearCache();
   return c.json(await getSaver());
@@ -287,7 +289,7 @@ admin.get("/accounts/:id/models", async (c) => {
   }
   const rows = await db.select().from(accountModels).where(and(eq(accountModels.accountId, x.acc.id), eq(accountModels.available, true))).orderBy(accountModels.model);
   const [fresh] = await db.select({ syncedAt: accounts.modelsSyncedAt, autoSync: accounts.autoSync, autoCheck: accounts.autoCheck }).from(accounts).where(eq(accounts.id, x.acc.id));
-  const details = rows.map((r) => ({ id: r.model, free: r.free, enabled: r.enabled, autoDisabled: r.autoDisabled, priceIn: r.priceIn, priceOut: r.priceOut, priceManual: r.priceManual, testStatus: r.testStatus, testedAt: r.testedAt, testMs: r.testMs, testError: r.testError, isNew: r.isNew && Date.now() - r.firstSeen.getTime() < NEW_FOR_MS }));
+  const details = rows.map((r) => ({ id: r.model, free: r.free, enabled: r.enabled, autoDisabled: r.autoDisabled, priceIn: r.priceIn, priceOut: r.priceOut, priceManual: r.priceManual, testStatus: r.testStatus, testedAt: r.testedAt, testMs: r.testMs, testError: r.testError, contextWindow: r.contextWindow, isNew: r.isNew && Date.now() - r.firstSeen.getTime() < NEW_FOR_MS }));
   return c.json({
     ok: details.length > 0,
     message: details.length ? `${details.length} models` : (syncError ?? "The provider returned no models"),
@@ -364,9 +366,15 @@ admin.get("/check-status", (c) => c.json(checkState));
 admin.get("/accounts/:id", async (c) => {
   const x = await accountWithProvider(idParam(c));
   if (!x) return c.json({ error: "not found" }, 404);
-  const [usage, spent] = await Promise.all([usageFor([x.acc.id]), monthSpend([x.acc.id])]);
+  const [usage, spent, sizes] = await Promise.all([usageFor([x.acc.id]), monthSpend([x.acc.id]), db.select({ ctx: accountModels.contextWindow }).from(accountModels).where(and(eq(accountModels.accountId, x.acc.id), eq(accountModels.enabled, true), eq(accountModels.available, true)))]);
+  const known = sizes.map((s) => s.ctx).filter((n): n is number => n != null && n > 0);
+  const pub = knownLimits(x.prov.baseUrl);
   return c.json({
     ...strip(x.acc),
+    // what the provider publishes for the whole account (null when it only says so per model or on your own account page), and how big its models' context windows are
+    freeNote: providerNote(x.prov.baseUrl),
+    published: pub ? { rpm: pub.rpm, rpd: pub.rpd ?? null, source: pub.source } : null,
+    context: { models: sizes.length, known: known.length, min: known.length ? Math.min(...known) : null, max: known.length ? Math.max(...known) : null },
     providerName: x.prov.name,
     providerType: x.prov.type,
     baseUrl: x.prov.baseUrl,
@@ -433,8 +441,13 @@ admin.get("/routes", async (c) => {
   const [records, accs, checks] = await Promise.all([
     modelRecords(),
     db.select({ id: accounts.id, providerId: accounts.providerId }).from(accounts),
-    db.select({ accountId: accountModels.accountId, model: accountModels.model, status: accountModels.agentStatus, note: accountModels.agentNote }).from(accountModels),
+    db.select({ accountId: accountModels.accountId, model: accountModels.model, status: accountModels.agentStatus, note: accountModels.agentNote, ctx: accountModels.contextWindow }).from(accountModels),
   ]);
+  // the largest context any account that could serve a target reports for it (null when no provider says)
+  const contextOf = (t: { providerId: number; upstreamModel: string; accountId: number | null }) => {
+    const sizes = checks.filter((x) => x.model === t.upstreamModel && x.ctx != null && accs.some((a) => a.id === x.accountId && a.providerId === t.providerId && (t.accountId == null || a.id === t.accountId))).map((x) => x.ctx as number);
+    return sizes.length ? Math.max(...sizes) : null;
+  };
   // the best verdict among the accounts that could serve a target
   const agentOf = (t: (typeof ts)[number]) => {
     const found = checks.filter((x) => x.model === t.upstreamModel && x.status && accs.some((a) => a.id === x.accountId && a.providerId === t.providerId && (t.accountId == null || a.id === t.accountId)));
@@ -447,7 +460,7 @@ admin.get("/routes", async (c) => {
     const ok = found.reduce((n, x) => n + x.ok, 0);
     return found.length ? { total: found.reduce((n, x) => n + x.total, 0), ok, avgMs: ok ? found.reduce((n, x) => n + (x.avgMs ?? 0) * x.ok, 0) / ok : null } : null;
   };
-  return c.json(rs.map((r) => ({ ...r, targets: ts.filter((t) => t.routeId === r.id).map((t) => ({ ...t, record: recordOf(t), agent: agentOf(t) })) })));
+  return c.json(rs.map((r) => ({ ...r, targets: ts.filter((t) => t.routeId === r.id).map((t) => ({ ...t, record: recordOf(t), agent: agentOf(t), context: contextOf(t) })) })));
 });
 admin.post(
   "/routes",
@@ -456,6 +469,8 @@ admin.post(
     z.object({
       alias: z.string().min(1).refine((a) => !a.includes("/"), "alias must not contain '/'"),
       strategy: z.enum(STRATEGIES).default("priority"),
+      maxTokens: z.number().int().min(1).max(1_000_000).nullable().optional(),
+      concise: z.boolean().optional(),
       targets: z.array(targetSchema).min(1),
     }),
   ),
@@ -464,12 +479,13 @@ admin.post(
     const [route] = await db.insert(routes).values(r).returning().catch(() => []);
     if (!route) return c.json({ error: "alias already exists" }, 409);
     await db.insert(routeTargets).values(targets.map((t, i) => ({ ...t, routeId: route.id, position: i })));
+    clearRouteDefaults();
     return c.json(route, 201);
   },
 );
 admin.patch(
   "/routes/:id",
-  zValidator("json", z.object({ enabled: z.boolean().optional(), strategy: z.enum(STRATEGIES).optional(), targets: z.array(targetSchema).min(1).optional() })),
+  zValidator("json", z.object({ enabled: z.boolean().optional(), strategy: z.enum(STRATEGIES).optional(), maxTokens: z.number().int().min(1).max(1_000_000).nullable().optional(), concise: z.boolean().optional(), targets: z.array(targetSchema).min(1).optional() })),
   async (c) => {
     const id = idParam(c);
     const { targets, ...rest } = c.req.valid("json");
@@ -480,6 +496,7 @@ admin.patch(
       await db.delete(routeTargets).where(eq(routeTargets.routeId, id));
       await db.insert(routeTargets).values(targets.map((t, i) => ({ ...t, routeId: id, position: i })));
     }
+    clearRouteDefaults();
     const [row] = await db.select().from(routes).where(eq(routes.id, id));
     return row ? c.json(row) : c.json({ error: "not found" }, 404);
   },
@@ -511,6 +528,15 @@ admin.put(
     return c.json(await autoView());
   },
 );
+// Asks npm for the newest version. Runs only when the button is pressed; nothing checks in the background.
+admin.post("/update/check", async (c) => c.json(await checkForUpdate(true)));
+
+// Re-rank one route, or all of them, on demand.
+admin.post("/routes/reroute-all", async (c) => c.json({ routes: await rerouteAll() }));
+admin.post("/routes/:id/reroute", async (c) => {
+  const res = await rerouteRoute(Number(c.req.param("id")));
+  return res ? c.json(res) : c.json({ error: "no such route" }, 404);
+});
 admin.post("/auto-routes/run", async (c) => {
   void autoRoutesTick(true).catch((e) => console.warn("automatic routes failed:", e instanceof Error ? e.message : e));
   await new Promise((r) => setTimeout(r, 30));
@@ -679,6 +705,9 @@ admin.get("/stats", async (c) => {
 admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id)));
 // Every enabled, non-failing model across all providers, with its test status.
 admin.get("/models/working", async (c) => c.json(await workingModels()));
+// what providers publish about their free tiers, and an update that only runs when asked
+admin.get("/free-limits", (c) => c.json(catalogInfo()));
+admin.post("/free-limits/update", async (c) => c.json(await updateCatalog()));
 
 // Image generation for the Playground: same routing as /v1/images/generations, without a gateway key.
 admin.post("/playground/image", async (c) => {

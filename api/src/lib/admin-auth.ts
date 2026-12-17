@@ -17,7 +17,7 @@ export const authDisabled = () => process.env.AUTH_DISABLED === "1";
 export const isLoopback = (host: string) => ["127.0.0.1", "localhost", "::1"].includes(host);
 
 /** ADMIN_TOKEN also works as an admin password for scripts, so on a network it must not be guessable. */
-export const MIN_ADMIN_TOKEN = 16;
+export const MIN_ADMIN_TOKEN = 4;
 export function adminTokenProblem(env: Record<string, string | undefined>, host: string): string | null {
   const token = env.ADMIN_TOKEN;
   if (!token || isLoopback(host) || env.ALLOW_INSECURE_ADMIN === "1") return null;

@@ -34,7 +34,7 @@ export async function setSecurity(v: SecuritySettings) {
   cache = { at: Date.now(), value: v };
 }
 
-export type SaverSettings = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean };
+export type SaverSettings = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean; dropRepeats: boolean; firstReplySeconds: number | null };
 const SAVER_KEY = "saver";
 let saver: SaverSettings | null = null;
 
@@ -42,9 +42,9 @@ export async function getSaver(): Promise<SaverSettings> {
   if (saver) return saver;
   const [row] = await db.select().from(appSettings).where(eq(appSettings.key, SAVER_KEY));
   try {
-    saver = { shortenToolOutput: true, responseCache: true, trimTools: true, ...(row ? JSON.parse(row.value) : {}) };
+    saver = { shortenToolOutput: true, responseCache: true, trimTools: true, dropRepeats: true, firstReplySeconds: null, ...(row ? JSON.parse(row.value) : {}) };
   } catch {
-    saver = { shortenToolOutput: true, responseCache: true, trimTools: true };
+    saver = { shortenToolOutput: true, responseCache: true, trimTools: true, dropRepeats: true, firstReplySeconds: null };
   }
   return saver!;
 }

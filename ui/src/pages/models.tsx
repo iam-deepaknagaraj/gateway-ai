@@ -3,10 +3,10 @@ import { SectionTabs } from "@/components/section-tabs"
 import { Stagger } from "@/components/motion"
 import { useMemo, useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { CircleCheck, Copy, FlaskConical, PowerOff, RefreshCw, Search, X } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { CircleCheck, Copy, FlaskConical, Gauge, PowerOff, RefreshCw, Search, X } from "lucide-react"
 import { toast } from "sonner"
-import { api, onError } from "@/lib/api"
+import { api, fmtCompact, onError } from "@/lib/api"
 import type { WorkingModel } from "@/lib/api-types"
 import { useWorkingModels } from "@/lib/queries"
 import { KIND_LABEL, KIND_ORDER, modelKinds, type Kind } from "@/lib/model-kinds"
@@ -21,6 +21,40 @@ import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 
 const PAGE = 100
+
+/** "10 requests/min · 100/day · 8K tokens/min" from what the provider publishes. */
+function limitText(l: NonNullable<WorkingModel["limits"]>) {
+  return [l.rpm != null && `${l.rpm}/min`, l.rpd != null && `${l.rpd}/day`, l.tpm != null && `${fmtCompact(l.tpm)} tokens/min`, l.tpd != null && `${fmtCompact(l.tpd)} tokens/day`].filter(Boolean).join(" · ")
+}
+type CatalogInfo = { version: number; updated: string; providers: number }
+type CatalogUpdate = { ok: boolean; changed: boolean; message: string; info: CatalogInfo }
+
+/** What providers publish about their free tiers. Updating it fetches one small file, and only when pressed. */
+function CatalogBar() {
+  const qc = useQueryClient()
+  const info = useQuery({ queryKey: ["free-limits"], queryFn: () => api<CatalogInfo>("/api/free-limits") })
+  const update = useMutation({
+    mutationFn: () => api<CatalogUpdate>("/api/free-limits/update", { method: "POST" }),
+    onSuccess: (r) => {
+      qc.setQueryData(["free-limits"], r.info)
+      if (r.changed) void qc.invalidateQueries({ queryKey: ["working-models"] })
+      if (r.ok) toast.success(r.message)
+      else toast.error(r.message)
+    },
+    onError,
+  })
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border bg-muted/30 px-3 py-2 text-sm">
+      <Gauge className="size-4 text-primary" aria-hidden />
+      <span className="min-w-0 flex-1 text-muted-foreground">
+        Free-tier limits below are the ones providers publish, each linked to its source{info.data ? ` (catalog of ${info.data.updated}, ${info.data.providers} providers)` : ""}. Models without a limit shown are learned from their answers.
+      </span>
+      <Button size="sm" variant="outline" disabled={update.isPending} onClick={() => update.mutate()} title="Downloads the newest catalog from the project's repository. Nothing about you is sent.">
+        <RefreshCw className={update.isPending ? "animate-spin" : ""} /> Update catalog
+      </Button>
+    </div>
+  )
+}
 
 function Chip({ active, onClick, label, count, icon: Icon }: { active: boolean; onClick: () => void; label: string; count: number; icon?: React.ComponentType<{ className?: string }> }) {
   return (
@@ -100,12 +134,13 @@ export function ModelsPage() {
         </EmptyState>
       ) : (
         <>
+          <CatalogBar />
           <Stagger each className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               { label: "Working models", value: all.length },
               { label: "Tested OK", value: tested },
               { label: "Not tested yet", value: all.length - tested },
-              { label: "Providers", value: providers.length },
+              { label: "Free models", value: all.filter((m) => m.free).length },
             ].map((s) => (
               <Card key={s.label} size="sm">
                 <CardContent>
@@ -171,6 +206,14 @@ export function ModelsPage() {
                         </code>
                         <Badge variant={m.free ? "secondary" : "outline"}>{m.free ? "Free" : "Paid"}</Badge>
                         <KindBadges id={m.model} className="hidden md:flex" />
+                        {m.contextWindow != null && m.contextWindow > 0 && <Badge variant="outline">{fmtCompact(m.contextWindow)} context</Badge>}
+                        {m.limits && (
+                          <a href={m.limits.source} target="_blank" rel="noreferrer" title={`${m.limits.scope === "account" ? "Limit for the whole account. " : ""}Published by the provider, checked ${m.limits.checked}. Open the source.`}>
+                            <Badge variant="secondary" className="gap-1">
+                              <Gauge className="size-3" /> {limitText(m.limits)}
+                            </Badge>
+                          </a>
+                        )}
                       </span>
                       {m.accounts > 1 && <span className="text-xs text-muted-foreground">{m.accounts} accounts</span>}
                       <span className={cn("flex w-24 items-center gap-1 text-xs", m.status === "ok" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400")} title={m.testedAt ? `Tested ${new Date(m.testedAt).toLocaleString()}` : "Switched on, but not tested yet"}>

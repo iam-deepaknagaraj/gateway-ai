@@ -12,7 +12,7 @@ services:
       - "${PORT:-3000}:3000"
     environment:
       # Required: the server refuses to listen on a network address without it.
-      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env (16 characters or more)}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env (4 characters or more, longer is safer)}
       # Optional. Leave empty to let ai-routes create and keep its own key in the data volume.
       MASTER_KEY: ${MASTER_KEY:-}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}

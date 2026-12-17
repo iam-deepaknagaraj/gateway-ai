@@ -92,6 +92,13 @@ export async function costOf(accountId: number, model: string, tokensIn: number 
   return null;
 }
 
+/** What `tokens` of input would have cost on this model (USD), 0 when it is free, null when its price is not known. */
+export async function inputCost(accountId: number, model: string, tokens: number): Promise<number | null> {
+  const [row] = await db.select({ free: accountModels.free, priceIn: accountModels.priceIn }).from(accountModels).where(and(eq(accountModels.accountId, accountId), eq(accountModels.model, model))).limit(1);
+  if (row?.priceIn != null) return (tokens * row.priceIn) / 1e6;
+  return row?.free === true ? 0 : null;
+}
+
 /** Estimated spend per account since the start of this month (UTC). */
 export async function monthSpend(ids?: number[]) {
   const rows = await db

@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { api } from "@/lib/api"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useEffect, useState } from "react"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
-type Saver = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean }
+type Saver = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean; dropRepeats: boolean; firstReplySeconds: number | null }
 
 export function SaverCard() {
   const qc = useQueryClient()
@@ -14,12 +17,19 @@ export function SaverCard() {
     mutationFn: (body: Partial<Saver>) => api<Saver>("/api/saver", { method: "PUT", json: body }),
     onSuccess: (v, sent) => {
       qc.setQueryData(["saver"], v)
-      if (sent.trimTools !== undefined) toast.success(v.trimTools ? "Long tool descriptions will be shortened" : "Tool lists are sent in full")
+      if (sent.firstReplySeconds !== undefined) toast.success(v.firstReplySeconds ? `A model gets ${v.firstReplySeconds} seconds to start answering` : "The wait for a first reply is automatic again")
+      else if (sent.dropRepeats !== undefined) toast.success(v.dropRepeats ? "Repeated results will be replaced by a pointer" : "Repeated results are sent in full")
+      else if (sent.trimTools !== undefined) toast.success(v.trimTools ? "Long tool descriptions will be shortened" : "Tool lists are sent in full")
       else if (sent.responseCache !== undefined) toast.success(v.responseCache ? "Repeated requests are answered from memory" : "Every request goes to a provider")
       else toast.success(v.shortenToolOutput ? "Old tool output will be shortened" : "Requests are sent exactly as received")
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save"),
   })
+  const [wait, setWait] = useState("")
+  useEffect(() => setWait(saver.data?.firstReplySeconds ? String(saver.data.firstReplySeconds) : ""), [saver.data?.firstReplySeconds])
+  const waitNumber = wait.trim() === "" ? null : Number(wait)
+  const waitValid = waitNumber === null || (Number.isInteger(waitNumber) && waitNumber >= 3 && waitNumber <= 300)
+  const waitDirty = waitNumber !== (saver.data?.firstReplySeconds ?? null)
   return (
     <Card>
       <CardHeader>
@@ -35,6 +45,13 @@ export function SaverCard() {
         </div>
         <div className="space-y-1.5">
           <div className="flex items-center gap-3">
+            <Switch id="drop-repeats" checked={saver.data?.dropRepeats ?? false} disabled={!saver.data || save.isPending} onCheckedChange={(v) => save.mutate({ dropRepeats: v })} />
+            <Label htmlFor="drop-repeats">Replace repeated results</Label>
+          </div>
+          <p className="text-sm text-muted-foreground">When an agent reads the same file or runs the same command again, an older identical result is swapped for a short pointer to the first one.</p>
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-3">
             <Switch id="trim-tools" checked={saver.data?.trimTools ?? false} disabled={!saver.data || save.isPending} onCheckedChange={(v) => save.mutate({ trimTools: v })} />
             <Label htmlFor="trim-tools">Shorten long tool descriptions</Label>
           </div>
@@ -46,6 +63,16 @@ export function SaverCard() {
             <Label htmlFor="response-cache">Reuse answers to repeated requests</Label>
           </div>
           <p className="text-sm text-muted-foreground">An identical request sent again within 10 minutes is answered from memory and uses no quota. Only for requests that ask for a repeatable answer (temperature 0) and for embeddings.</p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="first-reply">How long a model may take to start answering (seconds)</Label>
+          <div className="flex items-center gap-2">
+            <Input id="first-reply" className="w-28" inputMode="numeric" placeholder="automatic" value={wait} aria-invalid={!waitValid} onChange={(e) => setWait(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={!saver.data || save.isPending || !waitValid || !waitDirty} onClick={() => save.mutate({ firstReplySeconds: waitNumber })}>
+              Save
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">If a model is silent for this long, the next one in the route is tried. Leave empty for automatic (15 seconds plus a little for big requests, at most 60). Between 3 and 300. Lower is snappier, but may skip slow models that would have answered.</p>
         </div>
       </CardContent>
     </Card>

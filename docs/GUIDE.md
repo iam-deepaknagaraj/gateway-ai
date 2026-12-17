@@ -76,7 +76,7 @@ docker build -t gateway-ai . && docker run -d --name gateway-ai -p 3000:3000 -e 
 ### First 5 minutes
 
 0. Open the UI. On first run it asks you to **create an admin account** (username + password). After that it shows a sign-in screen. More users can be added under **Settings → Users**.
-1. **Providers** → **Add a provider**: pick one from the catalog (about 100 presets; filter by API key, no key needed or free tier). A connect window opens: paste the key, optionally copy your plan's daily limits, and press **Connect**.
+1. **Providers** → **Add a provider**: pick one from the catalog (about 150 presets; filter by API key, no key needed or free tier). A connect window opens: paste the key, optionally copy your plan's daily limits, and press **Connect**.
 2. The same window shows the progress: the key is checked, the models are loaded and tested, and the working ones are added to routes. You can close it; the work carries on.
 3. **Connect** → pick your editor or app and press **+** beside **Gateway key** to create a key (shown once) and fill in the settings. Keys and their limits are under **Connect → Your keys**.
    To set up Continue, Claude Code, Codex, Aider or OpenCode in one step, run the command the Connect page shows, or:
@@ -122,6 +122,9 @@ print(client.chat.completions.create(model="smart", messages=[{"role": "user", "
 | `fastest` | Lowest recent response time first; models with no record keep their order after them |
 | `cheapest` | Lowest known price first; unknown prices keep their order after them |
 | `adaptive` | The route's order, weighed against each model's success and speed in the last few hours |
+| `quota` | The account with the most of its tightest limit still free first (per minute, per day, tokens per day, monthly budget). Accounts with no limit set count as fully free |
+
+The Models page shows each free model's context size and the limits its provider publishes, with a link to the page they came from. Providers that publish nothing are learned from their answers. **Update catalog** downloads a newer list from the project's repository; it runs only when you press it and sends nothing about you.
 
 A conversation stays with the model that answered it, on every route and strategy, for 30 minutes after its last reply. If that model is resting, over a limit or gone, another takes over and is told so. The strategy still decides where each new conversation starts.
 
@@ -138,7 +141,7 @@ For a large request (over 8,000 tokens), your other tested free models with a bi
 
 ### Merged answers
 
-Call `merge/<route>` (for example `merge/reasoning`) to have up to three of the route's models answer and the route write one reply from their drafts. It uses that many requests, and requests with tools are not merged.
+Call `merge/<route>` or `fusion/<route>` (for example `fusion/reasoning`) to have up to three of the route's models answer and the route write one reply from their drafts. It uses that many requests, and requests with tools are not merged.
 
 ### Install on a phone or desktop
 

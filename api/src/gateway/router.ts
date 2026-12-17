@@ -1,10 +1,10 @@
 import { modelRecords } from "./model-record.js";
 import { limitsFor, shortOfTokens } from "./model-limits.js";
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { accountModels, accounts, providers, routeTargets, routes, usageLogs } from "../db/schema.js";
 import { disabledModels, modelAllowed } from "./model-access.js";
-import { orderCandidates, type Strategy } from "./strategies.js";
+import { headroomOf, orderCandidates, type Strategy } from "./strategies.js";
 import { isVisionModel, monthSpend } from "./limits.js";
 
 type Account = typeof accounts.$inferSelect;
@@ -22,6 +22,7 @@ export interface Candidate {
   cost: number | null;
   contextWindow: number | null;
   recent?: { total: number; ok: number; avgMs: number | null } | null;
+  headroom?: number | null;
   agent?: string | null; // coding-agent test verdict
 }
 
@@ -60,6 +61,19 @@ async function avgLatency(ids: number[]) {
     .where(and(inArray(usageLogs.accountId, ids), eq(usageLogs.status, 200), gte(usageLogs.ts, sql`now() - interval '1 day'`)))
     .groupBy(usageLogs.accountId);
   for (const r of rows) if (r.id != null) out.set(r.id, r.ms);
+  return out;
+}
+
+/** Average time until the first words of a streamed answer, per account and model, over the last six hours. */
+async function avgFirstWords(ids: number[]) {
+  const out = new Map<string, number>();
+  if (!ids.length) return out;
+  const rows = await db
+    .select({ id: usageLogs.accountId, model: usageLogs.upstreamModel, ms: sql<number>`avg(${usageLogs.ttftMs})::float` })
+    .from(usageLogs)
+    .where(and(inArray(usageLogs.accountId, ids), eq(usageLogs.status, 200), isNotNull(usageLogs.ttftMs), gte(usageLogs.ts, sql`now() - interval '6 hours'`)))
+    .groupBy(usageLogs.accountId, usageLogs.upstreamModel);
+  for (const r of rows) if (r.id != null && r.model) out.set(`${r.id}:${r.model}`, r.ms);
   return out;
 }
 
@@ -220,13 +234,14 @@ export async function resolve(model: string, opts: { vision?: boolean; tokens?: 
 
   // Facts about each model: its context size, price and last test time. Used to rank and to skip models too small for the prompt.
   const ids = [...new Set(eligible.map((c) => c.accountId))];
-  const [latency, records, infoRows] = await Promise.all([avgLatency(ids), modelRecords(ids), db.select().from(accountModels).where(inArray(accountModels.accountId, ids))]);
+  const [latency, firstWords, records, infoRows] = await Promise.all([avgLatency(ids), avgFirstWords(ids), modelRecords(ids), db.select().from(accountModels).where(inArray(accountModels.accountId, ids))]);
   const info = new Map(infoRows.map((r) => [`${r.accountId}:${r.model}`, r]));
   for (const c of eligible) {
     const m = info.get(`${c.accountId}:${c.upstreamModel}`);
     c.contextWindow = m?.contextWindow ?? null;
     c.recent = records.get(`${c.accountId}:${c.upstreamModel}`) ?? null;
-    c.avgMs = latency.get(c.accountId) ?? m?.testMs ?? null;
+    // how soon it starts answering is what you feel, so that is what "fastest" ranks by when it is known
+    c.avgMs = firstWords.get(`${c.accountId}:${c.upstreamModel}`) ?? latency.get(c.accountId) ?? m?.testMs ?? null;
     c.agent = m?.agentStatus ?? null;
     c.cost = m?.free === true || (m?.priceIn == null && m?.priceOut == null && c.planKind === "free") ? 0 : m?.priceIn != null && m?.priceOut != null ? (3 * m.priceIn + m.priceOut) / 4 : null;
   }
@@ -246,6 +261,11 @@ export async function resolve(model: string, opts: { vision?: boolean; tokens?: 
       const biggest = Math.max(...eligible.map((c) => c.contextWindow ?? 0));
       return { ok: false, status: 400, message: `This request needs about ${opts.tokens.toLocaleString()} tokens, more than any model for "${model}" can take (the largest is ${biggest.toLocaleString()}). Shorten the conversation or add a model with a longer context.` };
     }
+  }
+
+  for (const c of fitting) {
+    const u = usage.get(c.accountId) ?? { rpm: 0, rpd: 0, tpd: 0 };
+    c.headroom = headroomOf({ ...u, spent: spend.get(c.accountId) }, { rpm: c.account.rpm, rpd: c.account.rpd, tpd: c.account.tpd, budget: c.account.monthlyBudgetUsd });
   }
 
   const cursor = rrCounters.get(rrKey) ?? 0;

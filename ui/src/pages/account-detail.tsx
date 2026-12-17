@@ -4,7 +4,7 @@ import { useParams, Link } from "@tanstack/react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, CircleCheck, CircleX, Copy, DollarSign, FlaskConical, ListChecks, PlugZap, RefreshCw, Square, CircleDollarSign } from "lucide-react"
 import { toast } from "sonner"
-import { api, fmtTime, fmtUsd, onError } from "@/lib/api"
+import { api, fmtCompact, fmtTime, fmtUsd, onError } from "@/lib/api"
 import { AccountLimits } from "@/components/account-limits"
 import type { Account } from "@/lib/api-types"
 import { copy, effectiveFree, PageHeader, type Access, Linkified } from "@/components/common"
@@ -24,7 +24,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 type Detail = Account & { providerType: string; baseUrl: string; requiresKey: boolean; autoSync: boolean; autoCheck: boolean }
-type ModelRow = { id: string; free: boolean | null; priceIn: number | null; priceOut: number | null; priceManual: boolean; enabled: boolean; isNew: boolean; autoDisabled: boolean; testStatus: "ok" | "fail" | null; testedAt: string | null; testMs: number | null; testError: string | null }
+type ModelRow = { contextWindow?: number | null; id: string; free: boolean | null; priceIn: number | null; priceOut: number | null; priceManual: boolean; enabled: boolean; isNew: boolean; autoDisabled: boolean; testStatus: "ok" | "fail" | null; testedAt: string | null; testMs: number | null; testError: string | null }
 type Models = { ok: boolean; message: string; syncError: string | null; provider: string; details: ModelRow[]; syncedAt: string | null; autoSync: boolean; autoCheck: boolean }
 type TestOut = { ok: boolean; status: number; ms: number; message?: string; reply?: string; tokensIn?: number | null; tokensOut?: number | null }
 type RowTest = { state: "queued" | "running" | "ok" | "fail"; ms?: number; message?: string }
@@ -466,6 +466,11 @@ export function AccountManager({ id, embedded = false }: { id: string; embedded?
                         {r.priceIn != null && r.priceOut != null && !free && (
                           <span className="text-[11px] text-muted-foreground tabular-nums" title="Dollars per 1M input / output tokens">
                             {fmtUsd(r.priceIn)} / {fmtUsd(r.priceOut)} per 1M
+                          </span>
+                        )}
+                        {r.contextWindow != null && (
+                          <span className="text-[11px] text-muted-foreground tabular-nums" title="Largest prompt plus reply this model accepts, as the provider reports it">
+                            {fmtCompact(r.contextWindow)} context
                           </span>
                         )}
                         {r.isNew && <Badge>New</Badge>}

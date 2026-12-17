@@ -1,0 +1,121 @@
+{
+  "version": 3,
+  "updated": "2026-12-17",
+  "providers": [
+    {
+      "match": "api\\.groq\\.com",
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-17",
+      "models": [
+        {
+          "model": "openai/gpt-oss-120b",
+          "rpm": 10,
+          "rpd": 100,
+          "tpm": 8000,
+          "tpd": 200000
+        },
+        {
+          "model": "openai/gpt-oss-20b",
+          "rpm": 10,
+          "rpd": 100,
+          "tpm": 8000,
+          "tpd": 200000
+        },
+        {
+          "model": "openai/gpt-oss-safeguard-20b",
+          "rpm": 3,
+          "rpd": 100,
+          "tpm": 2000,
+          "tpd": 200000
+        },
+        {
+          "model": "qwen/qwen3.8-27b",
+          "rpm": 10,
+          "rpd": 100,
+          "tpm": 8000,
+          "tpd": 200000
+        },
+        {
+          "model": "meta-llama/llama-prompt-guard-2-22m",
+          "rpm": 10,
+          "rpd": 100,
+          "tpm": 15000,
+          "tpd": 500000
+        },
+        {
+          "model": "meta-llama/llama-prompt-guard-2-86m",
+          "rpm": 10,
+          "rpd": 100,
+          "tpm": 15000,
+          "tpd": 500000
+        }
+      ]
+    },
+    {
+      "match": "openrouter\\.ai",
+      "source": "https://openrouter.ai/docs/api-reference/limits",
+      "checked": "2026-12-16",
+      "account": {
+        "rpm": 20,
+        "rpd": 50
+      }
+    },
+    {
+      "match": "api\\.cohere\\.(ai|com)",
+      "source": "https://docs.cohere.com/docs/rate-limits",
+      "checked": "2026-12-16",
+      "account": {
+        "rpm": 20
+      }
+    },
+    {
+      "match": "api\\.cerebras\\.ai",
+      "source": "https://inference-docs.cerebras.ai/support/rate-limits",
+      "checked": "2026-12-17",
+      "note": "No renewing free tier: new accounts get $5 of trial credit that expires after 30 days."
+    },
+    {
+      "match": "api\\.mistral\\.ai",
+      "source": "https://docs.mistral.ai/deployment/laplateforme/tier/",
+      "checked": "2026-12-17",
+      "note": "The free plan does not include API use: requests fail with 402 until pay-as-you-go is switched on."
+    },
+    {
+      "match": "generativelanguage\\.googleapis\\.com",
+      "source": "https://ai.google.dev/gemini-api/docs/rate-limits",
+      "checked": "2026-12-17",
+      "note": "Free-tier limits for Gemini models are set per project (not per key), differ by model, and requests per day reset at midnight Pacific time. Google shows your own limits in the AI Studio rate limit dashboard instead of publishing one list."
+    },
+    {
+      "match": "api\\.cloudflare\\.com",
+      "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "checked": "2026-12-17",
+      "note": "Free allowance is 10,000 Neurons per day, reset at 00:00 UTC. Some models (for example Kimi and GLM ones) need a paid plan."
+    },
+    {
+      "match": "router\\.huggingface\\.co",
+      "source": "https://huggingface.co/docs/inference-providers/pricing",
+      "checked": "2026-12-17",
+      "note": "Free accounts get no monthly Inference Providers credit: you buy credits, or PRO includes $2 a month."
+    },
+    {
+      "match": "api\\.sambanova\\.ai",
+      "source": "https://docs.sambanova.ai/docs/en/models/rate-limits",
+      "checked": "2026-12-17",
+      "models": [
+        {
+          "model": "gpt-oss-120b",
+          "rpm": 20,
+          "rpd": 20,
+          "tpd": 200000
+        },
+        {
+          "model": "gemma-4-31B-it",
+          "rpm": 20,
+          "rpd": 20,
+          "tpd": 200000
+        }
+      ]
+    }
+  ]
+}

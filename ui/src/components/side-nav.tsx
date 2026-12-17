@@ -54,14 +54,43 @@ function useHealth() {
 function Status({ rail }: { rail?: boolean }) {
   const h = useHealth()
   const state = h.isError ? "down" : h.data === undefined ? "wait" : "up"
-  const text = state === "down" ? "API offline" : state === "up" ? "API online" : "Connecting…"
+  const text = state === "down" ? "Offline" : state === "up" ? "Online" : "Connecting…"
+  const dot = (
+    <span className={cn("relative flex size-2 shrink-0 rounded-full", state === "down" ? "bg-destructive" : state === "up" ? "bg-emerald-500" : "bg-amber-500")}>
+      {state === "up" && <span className="animate-beat absolute inset-0 rounded-full bg-emerald-500" />}
+    </span>
+  )
+  if (rail) return <span className="grid size-8 place-items-center" title={`API ${text.toLowerCase()}${state === "up" ? `, ${h.data} ms` : ""}`}>{dot}<span className="sr-only">API {text}</span></span>
   return (
-    <div className={cn("flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-card/60 px-3 py-2 text-xs", rail && "justify-center px-0")} title={rail ? text : undefined}>
-      <span className={cn("relative flex size-2 shrink-0 rounded-full", state === "down" ? "bg-destructive" : state === "up" ? "bg-emerald-500" : "bg-amber-500")}>
-        {state === "up" && <span className="animate-beat absolute inset-0 rounded-full bg-emerald-500" />}
-      </span>
-      <span className={cn("min-w-0 flex-1 truncate", rail && "sr-only")}>{text}</span>
-      {!rail && state === "up" && <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{h.data} ms</span>}
+    <div className="flex items-center gap-2 px-2 py-1">
+      {dot}
+      <span className="min-w-0 flex-1 truncate text-xs font-medium">API {text.toLowerCase()}</span>
+      {state === "up" && <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums" title="Time the API took to answer">{h.data} ms</span>}
+    </div>
+  )
+}
+
+/** Connection, version and the collapse button in one small card. */
+function Footer({ rail, onToggle }: { rail?: boolean; onToggle?: () => void }) {
+  const label = rail ? "Expand the menu" : "Collapse the menu"
+  const toggle = onToggle && (
+    <Button variant="ghost" size="icon-sm" className="text-muted-foreground" onClick={onToggle} aria-label={label} title={label}>
+      {rail ? <PanelLeftOpen /> : <PanelLeftClose />}
+    </Button>
+  )
+  return (
+    <div className="shrink-0 border-t border-sidebar-border p-3">
+      <div className={cn("rounded-xl border border-sidebar-border bg-card/60", rail ? "flex flex-col items-center gap-1 p-1" : "p-1.5")}>
+        <Status rail={rail} />
+        {rail ? (
+          toggle
+        ) : (
+          <div className="mt-1 flex items-center justify-between border-t border-sidebar-border/70 pt-1.5 pr-0.5 pl-2">
+            <a href="https://gateway-ai.pages.dev" target="_blank" rel="noreferrer" className="font-mono text-[11px] text-muted-foreground tabular-nums transition-colors hover:text-foreground" title="Open the Gateway website">{`Gateway v${__APP_VERSION__}`}</a>
+            {toggle}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -107,18 +136,7 @@ export function SideNav({ rail, onToggle, pill }: { rail?: boolean; onToggle?: (
         ))}
       </nav>
 
-      <div className="flex shrink-0 flex-col gap-2 border-t border-sidebar-border p-3">
-        <Status rail={rail} />
-        <p className={cn("text-center font-mono text-[10px] text-muted-foreground/70 tabular-nums", rail && "-mx-2")} title="Version">
-          {`v${__APP_VERSION__}`}
-        </p>
-        {onToggle && (
-          <Button variant="ghost" size="sm" className={cn("w-full justify-start text-muted-foreground", rail && "justify-center px-0")} onClick={onToggle} aria-label={rail ? "Expand the menu" : "Collapse the menu"} title={rail ? "Expand the menu" : "Collapse the menu"}>
-            {rail ? <PanelLeftOpen /> : <PanelLeftClose />}
-            {!rail && <span>Collapse</span>}
-          </Button>
-        )}
-      </div>
+      <Footer rail={rail} onToggle={onToggle} />
     </div>
   )
 }
