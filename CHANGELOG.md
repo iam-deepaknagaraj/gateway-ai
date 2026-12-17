@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.12 (2026-12-17)
+
+- Fix automatic routes crashing when a provider is deleted mid-rebuild
+
 ## 1.0.11 (2026-12-17)
 
 - README: a logo that reads on light and dark, and the flowchart as a picture so it shows on npm
