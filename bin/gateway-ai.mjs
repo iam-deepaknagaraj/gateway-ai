@@ -5,6 +5,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -95,11 +96,33 @@ const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) fail(`Not a port number: ${process.env.PORT}`);
 const url = `http://localhost:${port}`;
 
+// Whatever answers on the port, as an object: Gateway's own health report, or {} for another program
+// (a web app answers with HTML, which is not JSON). null means nothing answered.
 const health = () =>
-  fetch(`${url}/health`, { signal: AbortSignal.timeout(1500) }).then(
-    (r) => r.json(),
-    () => null,
-  );
+  fetch(`${url}/health`, { signal: AbortSignal.timeout(1500) })
+    .then((r) => r.json().catch(() => ({})))
+    .catch(() => null);
+
+// True when something already listens on the port, whatever address it uses and even if it does not speak HTTP.
+const answers = (p) =>
+  new Promise((done) => {
+    const socket = connect({ port: p, host: "localhost", timeout: 800 });
+    socket.once("connect", () => socket.destroy(done(true)));
+    socket.once("timeout", () => socket.destroy(done(false)));
+    socket.once("error", () => done(false));
+  });
+const canBind = (p) =>
+  new Promise((done) => {
+    const probe = createServer();
+    probe.once("error", () => done(false));
+    probe.once("listening", () => probe.close(() => done(true)));
+    probe.listen(p, process.env.HOST ?? "127.0.0.1");
+  });
+const taken = async (p) => (await answers(p)) || !(await canBind(p));
+const nextFree = async (p) => {
+  for (let q = p + 1; q < Math.min(p + 50, 65536); q++) if (!(await taken(q))) return q;
+  return p + 1;
+};
 const open = () => {
   if (values["no-open"]) return;
   const [cmd, cmdArgs] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : [process.platform === "darwin" ? "open" : "xdg-open", [url]];
@@ -116,7 +139,10 @@ if (runningPid()) {
   open();
   process.exit(0);
 }
-if (other) fail(`Port ${port} is already in use. Choose another: gateway-ai --port ${port + 1}`);
+if (other || (await taken(port))) {
+  const free = await nextFree(port);
+  fail(`Port ${port} is already used by another program on this computer.\nStart Gateway on a free port instead:  gateway-ai --port ${free}`);
+}
 
 writeFileSync(pidFile, String(process.pid));
 process.on("exit", () => rmSync(pidFile, { force: true }));
