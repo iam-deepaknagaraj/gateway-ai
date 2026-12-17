@@ -140,14 +140,39 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # Docker Hub is optional: it is used once the variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN exist.
+      - name: Choose the registries
+        id: registries
+        env:
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          hub=false
+          if [ -n "$HUB_USER" ] && [ -n "$HUB_TOKEN" ]; then hub=true; else
+            echo "::notice::Docker Hub is skipped: set the variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN to publish there too."
+          fi
+          {
+            echo "hub=$hub"
+            echo "tags<<TAGS"
+            echo "${IMAGE}:${VERSION}"
+            echo "${IMAGE}:latest"
+            if [ "$hub" = true ]; then
+              echo "docker.io/${HUB_USER}/gateway-ai:${VERSION}"
+              echo "docker.io/${HUB_USER}/gateway-ai:latest"
+            fi
+            echo "TAGS"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v4
+        if: steps.registries.outputs.hub == 'true'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ env.VERSION }}
-            ${{ env.IMAGE }}:latest
+          tags: ${{ steps.registries.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ env.VERSION }}

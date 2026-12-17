@@ -67,6 +67,7 @@ Every push to `main`, a merged pull request included, is checked and then releas
 | npm | [`gateway-ai`](https://www.npmjs.com/package/gateway-ai) |
 | GitHub | A tag and release `v<version>`, and the package `@iam-deepaknagaraj/gateway-ai` |
 | Container | `ghcr.io/iam-deepaknagaraj/gateway-ai` |
+| Docker Hub | `<your Docker Hub name>/gateway-ai`, only when the setup below is done |
 
 The workflow commits the new version back to `main`, so **run `git pull` before your next change**.
 
@@ -77,6 +78,18 @@ node scripts/version.mjs 1.1.0
 ```
 
 Without that, the changelog section is written from your commit messages, so make them say what changed.
+
+### Publishing to Docker Hub (maintainers)
+
+The container job also pushes the same multi-architecture image to Docker Hub when two settings exist. Without them it only pushes to GitHub's registry and says so in the run log.
+
+| Where | Name | Value |
+|---|---|---|
+| Docker Hub | Access token | Account settings, Personal access tokens, with Read & Write permission |
+| GitHub, Settings, Secrets and variables, Actions, Secrets | `DOCKERHUB_TOKEN` | The access token |
+| GitHub, same page, Variables | `DOCKERHUB_USERNAME` | Your Docker Hub user or organization name |
+
+The image is then `<DOCKERHUB_USERNAME>/gateway-ai`, tagged with the version and `latest`.
 
 ## Adding a provider
 
