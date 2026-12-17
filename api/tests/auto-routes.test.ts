@@ -217,3 +217,16 @@ describe("a model that writes its tool call as text", () => {
     expect(row.notes).toContain("repaired a tool call");
   });
 });
+
+describe("a provider deleted while routes were being ranked", () => {
+  it("is skipped instead of failing the whole rebuild, and never empties a route", async () => {
+    const { replaceTargets } = await import("../src/gateway/auto-routes.js");
+    const providerId = (await (await app.request("/api/providers")).json())[0].id;
+    const made = await (await app.request("/api/routes", j({ alias: "race", strategy: "priority", targets: [{ providerId, upstreamModel: "llama-70b" }] }))).json();
+    const gone = providerId + 1000; // a provider that no longer exists
+    expect(await replaceTargets(made.id, [{ providerId: gone, model: "x" }, { providerId, model: "deepseek-r1" }])).toBe(1);
+    expect(await models("race")).toEqual(["deepseek-r1"]);
+    expect(await replaceTargets(made.id, [{ providerId: gone, model: "x" }])).toBe(0);
+    expect(await models("race")).toEqual(["deepseek-r1"]); // left as it was
+  });
+});
