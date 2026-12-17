@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.10 (2026-12-17)
+
+- Security: make drizzle-kit's old loader use a patched esbuild (fixes the open esbuild alert)
+
 ## 1.0.9 (2026-12-17)
 
 - Token savings and speed, free-tier catalog and 158 providers: Savings and Speed cards, quota strategy, fusion alias, re-route all, update check
