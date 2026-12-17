@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.7 (2026-12-17)
+
+- Docs: use the Docker Hub image thedeepaknagaraj/gateway-ai
+
 ## 1.0.6 (2026-12-17)
 
 - Release workflow: also push the container image to Docker Hub when configured
