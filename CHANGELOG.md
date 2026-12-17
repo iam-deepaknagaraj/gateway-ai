@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.6 (2026-12-17)
+
+- Release workflow: also push the container image to Docker Hub when configured
+
 ## 1.0.5 (2026-12-17)
 
 - CLI: survive a non-JSON reply on the port and say clearly when the port is taken
