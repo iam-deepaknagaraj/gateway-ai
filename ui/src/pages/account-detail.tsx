@@ -266,7 +266,7 @@ export function AccountManager({ id, embedded = false }: { id: string; embedded?
   return (
     <div className="flex flex-col gap-6">
       {!embedded && (
-        <Link to="/providers" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "self-start")}>
+        <Link to="/keys" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "self-start")}>
           <ArrowLeft /> Providers
         </Link>
       )}

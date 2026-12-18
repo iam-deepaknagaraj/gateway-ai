@@ -69,7 +69,7 @@ describe("keeping the model list current", () => {
     expect(await models("auto")).toContain("devstral-70b"); // tested automatically, then used
 
     failing = new Set(["qwen3-coder-32b"]);
-    await app.request(`/api/accounts/${accId}/check`, j({ apply: true }));
+    await (await import("../src/gateway/model-check.js")).checkAccount(accId, { apply: true });
     await tick();
     expect(await models("auto")).not.toContain("qwen3-coder-32b");
   });

@@ -39,7 +39,7 @@ export function OpenRouterCallbackPage() {
           <>
             <CircleX className="size-6 text-destructive" />
             <p className="text-sm">{error}</p>
-            <Link to="/my-providers" className={buttonVariants({ variant: "outline" })}>
+            <Link to="/keys" className={buttonVariants({ variant: "outline" })}>
               Back to my providers
             </Link>
           </>

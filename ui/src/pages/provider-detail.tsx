@@ -65,7 +65,7 @@ export function ProviderDetailPage() {
     onSuccess: () => {
       invalidate("providers", "accounts", "routes", "models")
       toast.success("Provider deleted")
-      void navigate({ to: "/providers" })
+      void navigate({ to: "/keys" })
     },
     onError,
   })
@@ -74,7 +74,7 @@ export function ProviderDetailPage() {
   if (!provider)
     return (
       <EmptyState title="Provider not found" hint="It may have been deleted.">
-        <Link to="/providers" className={buttonVariants({ variant: "outline" })}>
+        <Link to="/keys" className={buttonVariants({ variant: "outline" })}>
           Back to providers
         </Link>
       </EmptyState>
@@ -83,7 +83,7 @@ export function ProviderDetailPage() {
   const requiresKey = provider.requiresKey !== false
   return (
     <div className="flex flex-col gap-6">
-      <Link to="/providers" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "self-start")}>
+      <Link to="/keys" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "self-start")}>
         <ArrowLeft /> Providers
       </Link>
 

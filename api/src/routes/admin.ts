@@ -1,8 +1,7 @@
 import { clearCache } from "../lib/response-cache.js";
 import { getSaver, setSaver } from "../lib/app-settings.js";
-import { agentState, checkAgents, testAgent } from "../gateway/agent-check.js";
 import { knownLimits } from "../gateway/known-limits.js";
-import { catalogInfo, providerNote, updateCatalog } from "../providers/free-limits.js";
+import { providerNote } from "../providers/free-limits.js";
 import { checkForUpdate } from "../lib/update-check.js";
 import { limitsFor } from "../gateway/model-limits.js";
 import { Hono } from "hono";
@@ -28,7 +27,7 @@ import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
 import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
-import { applyTestResults, checkAccount, checkAllAccounts, checkState, testAccountModel } from "../gateway/model-check.js";
+import { applyTestResults, testAccountModel } from "../gateway/model-check.js";
 import { collectModels, handleChat, passthrough } from "./v1.js";
 
 // NOTE: admin API is unauthenticated and meant for local use only (server binds to 127.0.0.1).
@@ -337,27 +336,6 @@ admin.post(
 // Switch off the models whose last test failed (and back on the ones a check had switched off that pass now).
 admin.post("/accounts/:id/apply-results", async (c) => c.json(await applyTestResults(idParam(c))));
 
-// Test an account's models now (the given ones, or every switched-on one) and optionally apply the results.
-admin.post("/accounts/:id/check", zValidator("json", z.object({ models: z.array(z.string()).optional(), apply: z.boolean().default(true) })), async (c) => {
-  const { models, apply } = c.req.valid("json");
-  return c.json(await checkAccount(idParam(c), { models, apply }));
-});
-
-// Check every enabled account in the background; poll GET /check-status.
-admin.post("/check-all", zValidator("json", z.object({ apply: z.boolean().default(true), sync: z.boolean().default(false), scope: z.enum(["all", "free", "paid"]).optional() })), async (c) => {
-  if (checkState.running) return c.json({ started: false, ...checkState });
-  const { apply, sync, scope } = c.req.valid("json");
-  void checkAllAccounts({ apply, sync, scope }).catch((e) => console.warn("check-all failed", e));
-  await new Promise((r) => setTimeout(r, 30)); // let it flip to running
-  return c.json({ started: true, ...checkState });
-});
-// Stop a running check: models already tested keep their result, the rest are left as they were.
-admin.post("/check-stop", (c) => {
-  if (checkState.running) checkState.stopRequested = true;
-  return c.json({ stopping: checkState.running });
-});
-admin.get("/check-status", (c) => c.json(checkState));
-
 admin.get("/accounts/:id", async (c) => {
   const x = await accountWithProvider(idParam(c));
   if (!x) return c.json({ error: "not found" }, 404);
@@ -382,36 +360,6 @@ admin.get("/accounts/:id", async (c) => {
 });
 
 /* ───────── checks ───────── */
-
-// Test the models your routes use for coding-agent work, in the background; poll GET /agent-check.
-admin.get("/agent-check", (c) => c.json(agentState));
-admin.post("/agent-check", async (c) => {
-  // one model on its own when named (answered when done), otherwise every route model in the background
-  const one = (await c.req.json().catch(() => null)) as { accountId?: number; model?: string; forget?: boolean } | null;
-  if (one?.accountId && one.model && one.forget) {
-    // back to "not tested", for a verdict that is no longer trusted
-    await db.update(accountModels).set({ agentStatus: null, agentNote: null, agentAt: null }).where(and(eq(accountModels.accountId, Number(one.accountId)), eq(accountModels.model, String(one.model))));
-    return c.json({ ok: true });
-  }
-  if (one?.accountId && one.model) return c.json(await testAgent(Number(one.accountId), String(one.model)));
-  void checkAgents().catch((e) => console.warn("agent check failed", e));
-  await new Promise((r) => setTimeout(r, 30));
-  return c.json(agentState);
-});
-
-// Fill in published free-tier limits on accounts that have none set.
-admin.post("/known-limits", async (c) => {
-  const rows = await db.select({ acc: accounts, baseUrl: providers.baseUrl }).from(accounts).innerJoin(providers, eq(providers.id, accounts.providerId));
-  const filled: string[] = [];
-  for (const { acc, baseUrl } of rows) {
-    const known = knownLimits(baseUrl);
-    if (!known || acc.planKind !== "free" || acc.rpm != null || acc.rpd != null) continue;
-    await db.update(accounts).set({ rpm: known.rpm, rpd: known.rpd ?? null }).where(eq(accounts.id, acc.id));
-    filled.push(acc.label);
-  }
-  return c.json({ filled });
-});
-
 // Asks npm for the newest version. Runs only when the button is pressed; nothing checks in the background.
 admin.post("/update/check", async (c) => c.json(await checkForUpdate(true)));
 
@@ -517,10 +465,6 @@ admin.put("/ranking/model", zValidator("json", z.object({ providerId: z.number()
   await applyRanking();
   return c.json({ ok: true });
 });
-// what providers publish about their free tiers, and an update that only runs when asked
-admin.get("/free-limits", (c) => c.json(catalogInfo()));
-admin.post("/free-limits/update", async (c) => c.json(await updateCatalog()));
-
 // Image generation for the Playground: same routing as /v1/images/generations, without a gateway key.
 admin.post("/playground/image", async (c) => {
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;

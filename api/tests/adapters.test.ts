@@ -366,7 +366,7 @@ describe("model sync, switches and per-model tests", () => {
   });
 
   it("checks the models, switches off the failing ones, and switches them back on once they pass", async () => {
-    const r = await (await post(`/api/accounts/${accId}/check`, { apply: true })).json();
+    const r = await (await import("../src/gateway/model-check.js")).checkAccount(accId, { apply: true });
     expect(r).toMatchObject({ ok: 3, failed: 1, disabled: 1 }); // m-a, m-b, m-late pass; "broken" fails
     const m = await models(accId);
     const broken = m.details.find((d: { id: string }) => d.id === "broken");
@@ -375,65 +375,9 @@ describe("model sync, switches and per-model tests", () => {
     expect(m.details.find((d: { id: string }) => d.id === "m-a")).toMatchObject({ enabled: true, testStatus: "ok" });
     expect((await chat("Syncer/broken")).status).toBe(403); // gateway skips it now
     brokenFixed = true;
-    const again = await (await post(`/api/accounts/${accId}/check`, { apply: true })).json();
+    const again = await (await import("../src/gateway/model-check.js")).checkAccount(accId, { apply: true });
     expect(again).toMatchObject({ failed: 0, enabled: 1 });
     expect((await models(accId)).details.find((d: { id: string }) => d.id === "broken")).toMatchObject({ enabled: true, autoDisabled: false });
-  });
-
-  it("check-all runs in the background and reports progress", async () => {
-    brokenFixed = false;
-    const start = await (await post("/api/check-all", { apply: true })).json();
-    expect(start.started).toBe(true);
-    let st = start;
-    for (let i = 0; i < 100 && st.running; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      st = await (await app.request("/api/check-status")).json();
-    }
-    expect(st.running).toBe(false);
-    expect(st.summary.failed).toBeGreaterThanOrEqual(1);
-    expect((await models(accId)).details.find((d: { id: string }) => d.id === "broken")).toMatchObject({ enabled: false, testStatus: "fail" });
-  });
-
-  it("sync + check with a scope tests only that kind, enables the models that pass and switches off those that fail", async () => {
-    const run = async (body: object) => {
-      let st = await (await post("/api/check-all", { apply: true, ...body })).json();
-      for (let i = 0; i < 100 && st.running; i++) {
-        await new Promise((r) => setTimeout(r, 100));
-        st = await (await app.request("/api/check-status")).json();
-      }
-      return st;
-    };
-    const state = async (id: string) => (await models(accId)).details.find((d: { id: string }) => d.id === id);
-    await patch(`/api/accounts/${accId}`, { planKind: "paid" });
-    await patch(`/api/accounts/${accId}/models`, { models: ["m-b"], enabled: false });
-    brokenFixed = false;
-    syncModels = ["m-a", "m-b", "broken", "m-late", "m-fresh"];
-
-    const free = await run({ scope: "free", sync: true });
-    expect(free.summary.added).toBeGreaterThanOrEqual(1); // the refresh found m-fresh
-    expect((await state("m-b")).enabled).toBe(false); // a paid model is left alone by a free-only run
-
-    const paid = await run({ scope: "paid" });
-    expect(paid.scope).toBe("paid");
-    expect(paid.summary.enabled).toBeGreaterThanOrEqual(1);
-    expect(await state("m-b")).toMatchObject({ enabled: true, testStatus: "ok" }); // was off, now tested and on
-    expect(await state("broken")).toMatchObject({ enabled: false, testStatus: "fail" });
-    await patch(`/api/accounts/${accId}`, { planKind: "free" });
-  });
-
-  it("a check can be stopped and then leaves the untested models alone", async () => {
-    await patch(`/api/accounts/${accId}/models`, { models: ["m-a"], enabled: false });
-    const started = await (await post("/api/check-all", { apply: true, scope: "all" })).json();
-    expect(started.started).toBe(true);
-    expect((await (await post("/api/check-stop", {})).json()).stopping).toBe(true);
-    let st = started;
-    for (let i = 0; i < 100 && st.running; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-      st = await (await app.request("/api/check-status")).json();
-    }
-    expect(st.running).toBe(false);
-    expect(st.summary.stopped).toBe(true);
-    expect((await (await post("/api/check-stop", {})).json()).stopping).toBe(false); // nothing running
   });
 
   it("Cloudflare AI Gateway: builds the URL from the IDs, validates them, falls back to common models, sends both auth headers", async () => {

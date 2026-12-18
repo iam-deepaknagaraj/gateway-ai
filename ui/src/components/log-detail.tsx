@@ -31,7 +31,7 @@ function FixButton({ fix, log, account, onClose }: { fix: Fix; log: LogRow; acco
   const link = cn(buttonVariants({ size: "sm", variant: "outline" }))
   if (fix === "open-routes") return <Link to="/models" className={link} onClick={onClose}>Open Models</Link>
   if (!account) return null
-  if (fix === "open-account") return <Link to="/providers" className={link} onClick={onClose}>Open Providers</Link>
+  if (fix === "open-account") return <Link to="/keys" className={link} onClick={onClose}>Open Keys</Link>
   if (fix === "model-off" && !log.upstreamModel) return null
   return (
     <Button size="sm" variant="outline" disabled={run.isPending || run.isSuccess} onClick={() => run.mutate()}>

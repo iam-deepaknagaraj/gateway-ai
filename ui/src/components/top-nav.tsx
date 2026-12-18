@@ -12,9 +12,9 @@ const within = (path: string, base: string) => path === base || (base !== "/" &&
 export const TOP_NAV = [
   { to: "/models", label: "Models", also: [] },
   { to: "/playground", label: "Playground", also: [] },
-  { to: "/keys", label: "Keys", also: ["/accounts"] },
+  { to: "/keys", label: "Keys", also: ["/accounts", "/providers"] },
   { to: "/agents", label: "Agents", also: ["/setup"] },
-  { to: "/analytics", label: "Analytics", also: ["/logs", "/usage", "/sessions"] },
+  { to: "/analytics", label: "Analytics", also: [] },
   { to: "/settings", label: "Settings", also: ["/profile"] },
 ] as const
 
