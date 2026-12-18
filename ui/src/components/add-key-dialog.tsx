@@ -7,15 +7,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { api, onError } from "@/lib/api"
 import type { Account, Preset, Provider } from "@/lib/api-types"
 import { useAccounts, useInvalidate, usePresets, useProviders } from "@/lib/queries"
-import { cn } from "@/lib/utils"
 
-/** One key per line; blank lines and lines starting with # are ignored, and so is a repeated key. */
-export const splitKeys = (text: string) => [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")))]
+/** The pasted key, trimmed; empty when nothing was pasted. */
+export const splitKeys = (text: string) => (text.trim() ? [text.trim()] : [])
 
 /** The first label not yet used for this provider: "Groq", "Groq 2", "Groq 3"… */
 export function nextLabel(name: string, accounts: Pick<Account, "label">[]) {
@@ -134,19 +132,10 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
             ))}
             {needsKey ? (
               <div className="space-y-1.5 text-sm">
-                <Label>API key{keys.length > 1 ? "s" : ""}</Label>
-                <Textarea
-                  autoFocus
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={"Paste a key.\nHave several? One per line."}
-                  rows={4}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className={cn("font-mono text-xs [-webkit-text-security:disc]")}
-                />
+                <Label>API key</Label>
+                <Input autoFocus type="password" value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste your key here" spellCheck={false} autoComplete="off" onKeyDown={(e) => e.key === "Enter" && ready && !add.isPending && add.mutate()} />
                 <span className="block text-xs text-muted-foreground">
-                  {keys.length > 1 ? `${keys.length} keys will be added, each as its own entry.` : "Stored encrypted on this machine. Paste several to add them all at once."}
+                  Stored encrypted on this machine.
                   {preset.keyUrl && (
                     <>
                       {" "}
@@ -168,7 +157,7 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
             Cancel
           </Button>
           <Button disabled={!ready || add.isPending} onClick={() => add.mutate()}>
-            {add.isPending ? "Adding…" : count > 1 ? `Add ${count} keys` : needsKey || !preset ? "Add key" : "Add"}
+            {add.isPending ? "Adding…" : needsKey || !preset ? "Add key" : "Add"}
           </Button>
         </DialogFooter>
       </DialogContent>
