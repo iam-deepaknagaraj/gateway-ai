@@ -132,7 +132,17 @@ function BudgetPanel({ title, unit, items, limit, used, note }: { title: string;
 function BudgetCard() {
   const budget = useQuery({ queryKey: ["ranking-budget"], queryFn: () => api<Budget>("/api/ranking/budget"), refetchInterval: 30_000 })
   const b = budget.data
+  if (budget.isError) return null
   if (!b) return null
+  if ((b.monthly ?? []).length === 0 && b.items.length === 0)
+    return (
+      <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
+        <h2 className="font-semibold">Token budget</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          None of the models that are switched on has a published free-plan limit yet{b.unknown > 0 ? ` (${b.unknown} models checked)` : ""}. When one does, its daily or monthly budget appears here.
+        </p>
+      </section>
+    )
   return (
     <>
       {(b.monthly ?? []).map((m) => (

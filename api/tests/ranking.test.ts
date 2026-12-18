@@ -99,6 +99,24 @@ describe("the ranked list", () => {
     expect(b.used).toBe(0);
   });
 
+  it("reports a monthly request budget for a provider that publishes one", async () => {
+    const { db } = await import("../src/db/client.js");
+    const { providers } = await import("../src/db/schema.js");
+    const { eq } = await import("drizzle-orm");
+    const [prev] = await db.select().from(providers).where(eq(providers.id, providerId));
+    await db.update(providers).set({ baseUrl: "https://api.cohere.ai/compatibility/v1" }).where(eq(providers.id, providerId)); // only the catalogue match matters here
+    try {
+      const res = await app.request("/api/ranking/budget");
+      expect(res.status).toBe(200);
+      const b = (await res.json()) as { monthly: { unit: string; limit: number; used: number }[] };
+      const sec = b.monthly.find((m) => m.unit === "requests");
+      expect(sec?.limit).toBe(1000);
+      expect(sec?.used).toBe(0);
+    } finally {
+      await db.update(providers).set({ baseUrl: prev!.baseUrl }).where(eq(providers.id, providerId));
+    }
+  });
+
   it("still gives auto some models before any test has passed", async () => {
     const { db } = await import("../src/db/client.js");
     const { accountModels, routes } = await import("../src/db/schema.js");
