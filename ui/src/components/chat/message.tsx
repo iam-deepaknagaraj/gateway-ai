@@ -2,7 +2,6 @@ import { Spinner } from "@/components/loader"
 import { Brain, Check, ChevronDown, CircleX, Copy, Globe, ImageIcon, RefreshCw, Route, Sparkles } from "lucide-react"
 import { useState } from "react"
 import { Markdown } from "@/components/chat/markdown"
-import { Badge } from "@/components/ui/badge"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Button } from "@/components/ui/button"
 import type { ChatMsg, ChatSource, ChatStep } from "@/lib/chat-store"
@@ -151,27 +150,23 @@ export function MessageView({ msg, streaming, canRegenerate, onRegenerate }: { m
               </Button>
             )}
             {msg.meta && (
-              <span className="ml-1 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
+              <span className="ml-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {msg.meta.provider && msg.meta.model ? (
-                  <Badge variant="secondary" className="gap-1.5 pl-1" title={`Answered by ${msg.meta.provider}, model ${msg.meta.model}`}>
+                  <span className="inline-flex items-center gap-1.5" title={`Answered by ${msg.meta.provider}, model ${msg.meta.model}`}>
                     <ProviderLogo name={msg.meta.provider} className="size-4" />
-                    <span className="font-medium">{msg.meta.provider}</span>
+                    <span className="font-medium text-foreground">{msg.meta.provider}</span>
                     <span className="font-mono">{msg.meta.model}</span>
-                  </Badge>
+                  </span>
                 ) : null}
-                {msg.meta.asked && msg.meta.provider && !msg.meta.asked.includes("/") && <Badge variant="outline" title="You asked for this route; the gateway picked the model above">route: {msg.meta.asked}</Badge>}
-                {msg.meta.accountLabel ? <Badge variant="outline" title={`Account #${msg.meta.account}`}>{msg.meta.accountLabel}</Badge> : msg.meta.account ? <Badge variant="secondary">account #{msg.meta.account}</Badge> : null}
-                <Badge variant="secondary">{msg.meta.ms} ms</Badge>
-                {msg.meta.fallbacks && msg.meta.fallbacks !== "0" && <Badge variant="outline">{msg.meta.fallbacks} fallback(s)</Badge>}
+                <span className="tabular-nums">{msg.meta.ms} ms</span>
+                {msg.meta.fallbacks && msg.meta.fallbacks !== "0" && <span>{msg.meta.fallbacks} {msg.meta.fallbacks === "1" ? "fallback" : "fallbacks"}</span>}
                 {msg.meta.tokensIn != null && msg.meta.tokensOut != null ? (
-                  <Badge variant="secondary" title="Tokens this reply used: input (your messages and history) + output (the reply)">
-                    {msg.meta.tokensIn.toLocaleString()} in · {msg.meta.tokensOut.toLocaleString()} out · {(msg.meta.tokensIn + msg.meta.tokensOut).toLocaleString()} total
-                  </Badge>
+                  <span className="tabular-nums" title="Tokens this reply used: input (your messages and history) + output (the reply)">
+                    {(msg.meta.tokensIn + msg.meta.tokensOut).toLocaleString()} tokens
+                  </span>
                 ) : msg.meta.tokens ? (
-                  <Badge variant="secondary">{msg.meta.tokens} tokens</Badge>
-                ) : msg.meta.noTokens ? null : (
-                  <Badge variant="outline" title="This provider didn't report token usage">tokens unknown</Badge>
-                )}
+                  <span className="tabular-nums">{msg.meta.tokens} tokens</span>
+                ) : null}
               </span>
             )}
           </div>

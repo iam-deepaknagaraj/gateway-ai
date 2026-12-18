@@ -500,7 +500,8 @@ admin.get("/stats", async (c) => {
   return c.json({ ...totals, costMonth: month?.cost ?? 0, hourly, topModels });
 });
 
-admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id)));
+// What the UI offers: auto and provider models. Older named lists still answer on /v1, but are not shown.
+admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id).filter((id) => id === "auto" || id.includes("/"))));
 // Every enabled, non-failing model across all providers, with its test status.
 admin.get("/models/working", async (c) => c.json(await workingModels()));
 // one ranked list of models, ordered by the chosen strategy; the "auto" model follows it
