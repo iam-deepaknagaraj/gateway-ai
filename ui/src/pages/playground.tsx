@@ -192,8 +192,27 @@ function ChatView() {
   const empty = active.msgs.length === 0
   const noModels = models.data?.length === 0
 
+  const settingsFields = (id: string) => (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${id}-system`}>System prompt</Label>
+              <Textarea id={`${id}-system`} rows={4} value={active.system} onChange={(e) => patch(active.id, { system: e.target.value })} placeholder="Optional: how the assistant should behave" />
+              <SavedPrompts current={active.system} onPick={(text) => patch(active.id, { system: text })} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${id}-temp`}>Temperature</Label>
+              <Input id={`${id}-temp`} inputMode="decimal" value={active.temp} onChange={(e) => patch(active.id, { temp: e.target.value })} placeholder="default" />
+              <p className="text-xs text-muted-foreground">0 to 2 (Anthropic caps at 1). Leave empty for the model's default.</p>
+            </div>
+            <div className="flex items-center justify-between">
+              <Label htmlFor={`${id}-stream`}>Stream response</Label>
+              <Switch id={`${id}-stream`} checked={active.stream} onCheckedChange={(v) => patch(active.id, { stream: v })} />
+            </div>
+          </div>
+  )
+
   return (
-    <div className="flex h-[calc(100svh-9rem)] min-h-[30rem]">
+    <div className="flex h-[calc(100svh-9rem)] min-h-[30rem] gap-4">
       <section className="flex min-w-0 flex-1 flex-col rounded-2xl border bg-card">
         <header className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
           <div className="flex items-center gap-1">
@@ -203,7 +222,7 @@ function ChatView() {
             <Button variant="ghost" size="sm" aria-label="New chat" onClick={startNew}>
               <Plus /> New chat
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Chat settings" onClick={() => setSettings(true)}>
+            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Chat settings" onClick={() => setSettings(true)}>
               <SlidersHorizontal />
             </Button>
           </div>
@@ -255,28 +274,21 @@ function ChatView() {
         </div>
       </section>
 
+      <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl border bg-card p-4 lg:flex xl:w-80" aria-label="Chat settings">
+        <div className="flex items-center gap-2 font-medium">
+          <SlidersHorizontal className="size-4" /> Chat settings
+        </div>
+        <p className="-mt-2 text-xs text-muted-foreground">Applies to this conversation.</p>
+        {settingsFields("pg-side")}
+      </aside>
+
       <Dialog open={settings} onOpenChange={setSettings}>
         <DialogContent>
           <DialogHeader icon={<SlidersHorizontal />}>
             <DialogTitle>Chat settings</DialogTitle>
             <DialogDescription>Applies to this conversation.</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pg-system">System prompt</Label>
-              <Textarea id="pg-system" rows={4} value={active.system} onChange={(e) => patch(active.id, { system: e.target.value })} placeholder="Optional: how the assistant should behave" />
-              <SavedPrompts current={active.system} onPick={(text) => patch(active.id, { system: text })} />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pg-temp">Temperature</Label>
-              <Input id="pg-temp" inputMode="decimal" value={active.temp} onChange={(e) => patch(active.id, { temp: e.target.value })} placeholder="default" />
-              <p className="text-xs text-muted-foreground">0 to 2 (Anthropic caps at 1). Leave empty for the model's default.</p>
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="pg-stream">Stream response</Label>
-              <Switch id="pg-stream" checked={active.stream} onCheckedChange={(v) => patch(active.id, { stream: v })} />
-            </div>
-          </div>
+          {settingsFields("pg-dialog")}
           <DialogFooter>
             <Button onClick={() => setSettings(false)}>Done</Button>
           </DialogFooter>
