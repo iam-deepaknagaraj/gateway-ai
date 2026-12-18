@@ -1,9 +1,8 @@
-import { RouteHealth } from "@/components/route-health"
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { Activity, ArrowRight, Boxes, CircleAlert, CircleCheck, Copy, Gauge, Info, Layers, Network, Rocket, Timer, TriangleAlert, Wallet } from "lucide-react"
 import { BASE_ORIGIN, fmtCompact, fmtNum, fmtTime, fmtUsd } from "@/lib/api"
-import { useAccounts, useAlerts, useLogs, useProviders, useRoutes, useStats, useWorkingModels } from "@/lib/queries"
+import { useAccounts, useAlerts, useLogs, useProviders, useStats, useWorkingModels } from "@/lib/queries"
 import { motion } from "framer-motion"
 import { CountUp, Stagger, StaggerItem } from "@/components/motion"
 import { EASE } from "@/lib/motion"
@@ -64,7 +63,6 @@ export function DashboardPage() {
   const stats = useStats()
   const accounts = useAccounts(5000)
   const providers = useProviders()
-  const routes = useRoutes()
   const working = useWorkingModels()
   const logs = useLogs("all", "", true)
   const alerts = useAlerts()
@@ -99,7 +97,6 @@ export function DashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard" description="What your gateway is doing right now. Refreshes every few seconds." />
-      <RouteHealth link />
 
       {fresh && (
         <Card className="mb-4 border-primary/40 bg-primary/5">
@@ -189,7 +186,7 @@ export function DashboardPage() {
       <Stagger className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi icon={Boxes} label="Providers on" value={<CountUp value={providerCount} />} hint={`${accs.length} account${accs.length === 1 ? "" : "s"}`} to="/providers" />
         <Kpi icon={Layers} label="Tested models" value={tested == null ? "-" : <CountUp value={tested} />} hint={working.data ? `${untested} more not tested yet` : undefined} to="/models" />
-        <Kpi icon={Network} label="Routes" value={routes.data?.filter((r) => r.enabled).length ?? "-"} hint={`${routes.data?.length ?? 0} total`} to="/routes" />
+        <Kpi icon={Network} label="Keys" value={<CountUp value={accs.length} />} hint={`${accs.filter((a) => a.enabled).length} switched on`} to="/keys" />
         <Kpi icon={Wallet} label="Spend (24h)" value={s ? fmtUsd(s.cost) : "-"} hint={s ? `${fmtUsd(s.costMonth)} this month${s.unpriced ? ` · ${s.unpriced} unpriced` : ""}` : undefined} to="/providers" />
       </Stagger>
 

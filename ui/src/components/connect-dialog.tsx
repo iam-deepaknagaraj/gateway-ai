@@ -5,13 +5,12 @@ import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { CircleCheck, CircleX, ExternalLink, KeyRound, Plug } from "lucide-react"
-import { api, onError } from "@/lib/api"
-import type { AuthOption, PlanKind, Route } from "@/lib/api-types"
+import { api } from "@/lib/api"
+import type { AuthOption, PlanKind } from "@/lib/api-types"
 import { useAccounts, useInvalidate, usePresets } from "@/lib/queries"
 import { startOpenRouterSignIn } from "@/lib/oauth"
 import { AuthPicker } from "@/components/auth-picker"
 import { ProviderLogo } from "@/components/provider-logo"
-import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -100,37 +99,23 @@ export function ConnectDialog({ provider, onClose, onConnected }: { provider: Co
     onError: () => {},
   })
 
-  // Once the account exists, the gateway tests its models and rebuilds routes by itself; this only watches.
+  // Once the account exists, the gateway tests its models by itself; this only watches.
   const watching = accountId != null
-  const auto = useQuery({
-    queryKey: ["connect-auto", accountId],
-    queryFn: () => api<{ busy: boolean; step: string; config: { enabled: boolean; testNew: "off" | "free" | "all" }; state: { note: string | null } }>("/api/auto-routes"),
-    enabled: watching,
-    refetchInterval: 2500,
-  })
   const models = useQuery({
     queryKey: ["connect-models", accountId],
     queryFn: () => api<{ details: { testStatus: "ok" | "fail" | null }[]; syncError: string | null }>(`/api/accounts/${accountId}/models`),
     enabled: watching,
     refetchInterval: 2500,
   })
-  const routes = useQuery({ queryKey: ["connect-routes", accountId], queryFn: () => api<Route[]>("/api/routes"), enabled: watching, refetchInterval: 2500 })
-  const testNow = useMutation({
-    mutationFn: () => api("/api/auto-routes/run", { method: "POST" }),
-    onSuccess: () => auto.refetch(),
-    onError,
-  })
 
   const total = models.data?.details.length ?? 0
   const working = models.data?.details.filter((d) => d.testStatus === "ok").length ?? 0
   const failed = models.data?.details.filter((d) => d.testStatus === "fail").length ?? 0
-  const testing = !!auto.data?.busy
-  const used = (routes.data ?? []).filter((r) => r.targets.some((t) => t.providerId === provider.id)).map((r) => r.alias)
-  const off = auto.data && !auto.data.config.enabled
+  const testing = watching && total > 0 && working + failed === 0
   const started = connect.isPending || watching || connect.isError
 
   const close = () => {
-    invalidate("providers", "accounts", "routes", "models")
+    invalidate("providers", "accounts", "ranking", "models")
     onClose()
   }
 
@@ -219,35 +204,16 @@ export function ConnectDialog({ provider, onClose, onConnected }: { provider: Co
             <Step state={connect.isError ? "failed" : watching ? "done" : "working"} title="Check the key" detail={connect.isError ? connect.error.message : undefined} />
             <Step state={!watching ? "waiting" : total ? "done" : models.data ? "failed" : "working"} title="Load its models" detail={total ? `${total} models` : (models.data?.syncError ?? (models.data ? "The provider returned no models" : undefined))} />
             <Step
-              state={!watching ? "waiting" : testing ? "working" : working ? "done" : failed ? "failed" : "waiting"}
+              state={!watching ? "waiting" : working ? "done" : failed ? "failed" : testing ? "working" : "waiting"}
               title="Test which ones work"
-              detail={
-                !watching
-                  ? undefined
-                  : [working + failed ? `${working} working, ${failed} failed so far` : null, testing ? auto.data?.step : null, off ? "Automatic routes are switched off, so nothing is tested by itself." : auto.data?.config.testNew === "free" ? "Only free models are tested automatically." : null].filter(Boolean).join(" · ")
-              }
+              detail={!watching ? undefined : working + failed ? `${working} working, ${failed} failed so far` : undefined}
             />
-            <Step
-              state={!watching ? "waiting" : used.length ? "done" : testing ? "working" : "waiting"}
-              title="Add to routes"
-              detail={used.length ? undefined : watching && !testing ? (auto.data?.state.note ?? "None of its models has made it into a route yet: routes keep only the best few.") : undefined}
-            />
-            {used.length > 0 && (
-              <li className="flex flex-wrap gap-1 pl-7">
-                {used.map((r) => (
-                  <Badge key={r} variant="secondary">{r}</Badge>
-                ))}
-              </li>
-            )}
           </motion.ol>
         )}
 
         <DialogFooter>
           {watching ? (
             <>
-              <Button variant="outline" disabled={testNow.isPending || testing || !!off} onClick={() => testNow.mutate()}>
-                Test more models
-              </Button>
               <Link to="/providers/$id" params={{ id: String(provider.id) }} onClick={close} className={buttonVariants({ variant: "outline" })}>
                 Choose models
               </Link>

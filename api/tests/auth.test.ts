@@ -13,6 +13,7 @@ const bearer = () => ({ authorization: `Bearer ${token}` });
 beforeAll(async () => {
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
 });
 
 describe("first-run setup", () => {

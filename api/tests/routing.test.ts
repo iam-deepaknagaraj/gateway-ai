@@ -37,6 +37,7 @@ beforeAll(async () => {
 
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
 
   for (const [name, plan] of [["A", "paid"], ["B", "paid"], ["F", "free"]] as const) {
     const p = await (await app.request("/api/providers", j({ name, baseUrl: `http://127.0.0.1:${port}/${name}/v1` }))).json();

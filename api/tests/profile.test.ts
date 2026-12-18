@@ -14,6 +14,7 @@ const signIn = async (username: string, password: string, agent?: string) => (aw
 beforeAll(async () => {
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   admin = (await (await send("POST", "/api/auth/setup", "", { username: "boss", password: "correct horse" })).json()).token;
   await send("POST", "/api/users", admin, { username: "look", password: "only looking", role: "viewer" });
   viewer = await signIn("look", "only looking");

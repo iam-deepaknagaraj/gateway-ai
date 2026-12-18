@@ -37,6 +37,7 @@ beforeAll(async () => {
   const port = (upstream.address() as AddressInfo).port;
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   const targets = [];
   for (const name of ["One", "Two"]) {
     const p = await admin("/api/providers", { name, baseUrl: `http://127.0.0.1:${port}/${name}/v1` });

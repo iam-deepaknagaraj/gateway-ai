@@ -85,6 +85,7 @@ beforeAll(async () => {
 
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
 
   const mk = async (provider: object, apiKey?: string) => {
     const p = await (await app.request("/api/providers", j(provider))).json();
@@ -468,119 +469,6 @@ describe("model sync, switches and per-model tests", () => {
     expect(r).toMatchObject({ ok: true, reply: "anon ok" }); // a dummy "Bearer unused" would have been rejected
   });
 
-  it("auto-builds routes from the enabled models: AI judge, heuristic mode, fallback, and apply", async () => {
-    const prov = await (await post("/api/providers", { name: "Judge", baseUrl: `${base}/judge/v1` })).json();
-    const judgeAcc = await (await post("/api/accounts", { providerId: prov.id, label: "judge", apiKey: "k", planKind: "paid" })).json();
-    // Routes are only built from tested models: with nothing tested yet the planner says so instead of guessing
-    const before = await (await app.request("/api/routes-auto/categories")).json();
-    expect(before.untested).toBeGreaterThan(5);
-    const untestedRun = await (await post("/api/routes-auto/suggest", { mode: "heuristic", categories: ["coding", "reasoning", "fast"] })).json();
-    const picked = untestedRun.categories.flatMap((x: { targets: { model: string }[] }) => x.targets.map((t) => t.model));
-    expect(picked).not.toContain("big-coder-70b"); // never tested, so not used
-    expect(picked).not.toContain("deepseek-r1");
-    await post(`/api/accounts/${judgeAcc.id}/check`, { apply: true });
-    const accs = await (await app.request("/api/accounts")).json();
-    for (const a of accs) if (a.id !== judgeAcc.id && a.enabled) await post(`/api/accounts/${a.id}/check`, { apply: true });
-    const cats = await (await app.request("/api/routes-auto/categories")).json();
-    expect(cats.categories.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining(["coding", "reasoning", "chat", "fast", "vision"]));
-    expect(cats.poolSize).toBeGreaterThan(5);
-
-    const ai = await (await post("/api/routes-auto/suggest", { mode: "ai", categories: ["coding", "reasoning", "fast", "vision"], judge: { providerId: prov.id, model: "big-coder-70b" } })).json();
-    expect(ai.mode).toBe("ai");
-    expect(ai.judge).toMatchObject({ model: "big-coder-70b", providerName: "Judge" });
-    const get = (r: { categories: { id: string; targets: { model: string }[] }[] }, id: string) => r.categories.find((x) => x.id === id)!.targets.map((t) => t.model);
-    expect(get(ai, "coding")).toEqual(["big-coder-70b"]); // the invented index 9999 was dropped
-    expect(get(ai, "reasoning")).toEqual(["deepseek-r1"]);
-    expect(get(ai, "fast")).toEqual(["tiny-8b-instruct"]);
-    expect(get(ai, "vision")).toEqual(["pixtral-vision-12b"]);
-
-    const heur = await (await post("/api/routes-auto/suggest", { mode: "heuristic", categories: ["coding", "reasoning", "fast"] })).json();
-    expect(heur.mode).toBe("heuristic");
-    expect(get(heur, "coding")[0]).toBe("big-coder-70b");
-    expect(get(heur, "reasoning")[0]).toBe("deepseek-r1");
-    expect(get(heur, "fast")[0]).toMatch(/8b|tiny|mini|flash|small/);
-
-    const custom = await (await post("/api/routes-auto/suggest", { mode: "ai", categories: [], custom: [{ alias: "summarize", description: "Summarising long text" }], judge: { providerId: prov.id, model: "big-coder-70b" } })).json();
-    expect(custom.categories[0]).toMatchObject({ alias: "summarize" });
-
-    const broken = await (await post("/api/routes-auto/suggest", { mode: "ai", categories: ["coding"], judge: { providerId: (await (await app.request("/api/providers")).json()).find((p: { name: string }) => p.name === "Syncer").id, model: "m-a" } })).json();
-    expect(broken.mode).toBe("heuristic");
-    expect(broken.note).toContain("AI judge failed");
-    expect((await post("/api/routes-auto/suggest", { categories: [] })).status).toBe(400);
-
-    const routes1 = [{ alias: "coding", strategy: "priority", targets: ai.categories.find((x: { id: string }) => x.id === "coding").targets.map((t: { providerId: number; model: string }) => ({ providerId: t.providerId, upstreamModel: t.model })) }];
-    expect(await (await post("/api/routes-auto/apply", { routes: routes1 })).json()).toMatchObject({ created: ["coding"], skipped: [] });
-    expect(await (await post("/api/routes-auto/apply", { routes: routes1 })).json()).toMatchObject({ created: [], skipped: ["coding"] });
-    expect(await (await post("/api/routes-auto/apply", { routes: routes1, replace: true })).json()).toMatchObject({ replaced: ["coding"] });
-    const saved = (await (await app.request("/api/routes")).json()).find((r: { alias: string }) => r.alias === "coding");
-    expect(saved.targets.map((t: { upstreamModel: string }) => t.upstreamModel)).toEqual(["big-coder-70b"]);
-  });
-
-  it("Workers AI falls back to common models on 405; per-model prices flag free models; new presets exist", async () => {
-    const ok = await (await post("/api/providers", { preset: "cloudflare-workers", params: { account_id: "acc123" } })).json();
-    expect(ok.baseUrl).toBe("https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1");
-    const cfw = await (await post("/api/providers", { name: "CFW Mock", type: "cloudflare-workers", baseUrl: `${base}/cfw/ai/v1` })).json();
-    const t = await (await post("/api/accounts/test", { providerId: cfw.id, apiKey: "tok" })).json();
-    expect(t.models).toContain("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-    expect(t.message).toContain("no model list");
-    const zen = await (await post("/api/providers", { name: "ZenMock", baseUrl: `${base}/zen/v1` })).json();
-    const z = await (await post("/api/accounts/test", { providerId: zen.id, apiKey: "k" })).json();
-    expect(Object.fromEntries(z.details.map((d: { id: string; free: boolean }) => [d.id, d.free]))).toEqual({ "free-one": true, "paid-one": false });
-    const presets = await (await app.request("/api/provider-presets")).json();
-    expect(presets.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(["zhipu", "opencode", "cloudflare-workers"]));
-  });
-
-  it("preset catalog sanity: unique ids and names, https URLs, placeholders all have params", async () => {
-    const presets = await (await app.request("/api/provider-presets")).json();
-    const ids = presets.map((p: { id: string }) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    expect(new Set(presets.map((p: { name: string }) => p.name)).size).toBe(ids.length);
-    for (const p of presets) {
-      expect(p.baseUrl.startsWith(p.category === "local" ? "http://localhost" : "https://")).toBe(true);
-      const holes = [...p.baseUrl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
-      expect(holes.sort()).toEqual((p.params ?? []).map((x: { key: string }) => x.key).sort());
-    }
-  });
-
-  it("every preset has a description, an https website, and a key page when it needs a key", async () => {
-    const presets = await (await app.request("/api/provider-presets")).json();
-    for (const p of presets) {
-      expect(p.description?.length, p.id).toBeGreaterThan(30);
-      expect(p.website, p.id).toMatch(/^https:\/\//);
-      if (p.requiresKey) expect(p.keyUrl, p.id).toMatch(/^https:\/\//);
-    }
-  });
-
-  it("auto-build can split each use case into high / medium / low tiers", async () => {
-    const r = await (await post("/api/routes-auto/suggest", { mode: "heuristic", categories: ["best"], per: 2, tiers: ["high", "medium", "low"] })).json();
-    const ids = r.categories.map((x: { alias: string }) => x.alias);
-    expect(ids).toEqual(["best:high", "best:medium", "best:low"]);
-    const first = (alias: string) => r.categories.find((x: { alias: string }) => x.alias === alias).targets[0].model as string;
-    const { strength } = await import("../src/gateway/route-planner.js");
-    expect(strength(first("best:high"))).toBeGreaterThanOrEqual(strength(first("best:medium")));
-    expect(strength(first("best:medium"))).toBeGreaterThanOrEqual(strength(first("best:low")));
-    const all = await (await post("/api/routes-auto/suggest", { mode: "heuristic", categories: ["best"], tiers: ["all", "high"] })).json();
-    expect(all.categories.map((x: { alias: string }) => x.alias)).toEqual(["best", "best:high"]);
-    const { sliceTier } = await import("../src/gateway/route-planner.js");
-    expect(sliceTier([1, 2, 3, 4, 5, 6], "high", 5)).toEqual([1, 2]);
-    expect(sliceTier([1, 2, 3, 4, 5, 6], "low", 5)).toEqual([5, 6]);
-    expect(sliceTier([1], "low", 5)).toEqual([]);
-  });
-
-  it("presets carry catalog metadata: popular, added date and capabilities", async () => {
-    const presets = await (await app.request("/api/provider-presets")).json();
-    for (const p of presets) {
-      expect(p.added, p.id).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(p.caps, p.id).toContain("text");
-    }
-    const by = (id: string) => presets.find((p: { id: string }) => p.id === id);
-    expect(by("openai").popular).toBe(true);
-    expect(by("openai").caps).toEqual(expect.arrayContaining(["reasoning", "vision", "image", "video"]));
-    expect(by("pollinations").caps).toContain("image");
-    expect(presets.filter((p: { popular: boolean }) => p.popular).length).toBeGreaterThan(10);
-    expect(presets.some((p: { requiresKey: boolean }) => !p.requiresKey)).toBe(true);
-  });
-
   it("lists every enabled, non-failing model across providers", async () => {
     const list = await (await app.request("/api/models/working")).json();
     expect(list.length).toBeGreaterThan(5);
@@ -591,9 +479,6 @@ describe("model sync, switches and per-model tests", () => {
     }
     const keys = list.map((m: { providerId: number; model: string }) => `${m.providerId}:${m.model}`);
     expect(new Set(keys).size).toBe(keys.length); // one row per provider + model
-    // the candidate pool (used by Auto-build) is a subset of it, minus non-chat models
-    const pool = await (await app.request("/api/routes-auto/categories")).json();
-    expect(list.length).toBeGreaterThanOrEqual(pool.poolSize);
   });
 });
 

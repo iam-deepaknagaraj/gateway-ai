@@ -32,6 +32,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   ({ autoRoutesTick: tick } = await import("../src/gateway/auto-routes.js"));
 });
 afterAll(() => upstream.close());
@@ -40,93 +41,54 @@ type Route = { id: number; alias: string; auto: boolean; targets: { upstreamMode
 const routesNow = async () => (await (await app.request("/api/routes")).json()) as Route[];
 const route = async (alias: string) => (await routesNow()).find((r) => r.alias === alias)!;
 const models = async (alias: string) => (await route(alias)).targets.map((t) => t.upstreamModel);
-const view = async () => (await app.request("/api/auto-routes")).json();
-const settle = async () => {
-  for (let i = 0; i < 100 && (await view()).busy; i++) await new Promise((r) => setTimeout(r, 50));
+/** A route of your own, for the tests of how requests are routed (there is no admin endpoint for making routes any more). */
+const ensureCoding = async () => {
+  if ((await routesNow()).some((r) => r.alias === "coding")) return;
+  const [p] = (await (await app.request("/api/providers")).json()) as { id: number }[];
+  await app.request("/api/routes", j({ alias: "coding", strategy: "priority", targets: [{ providerId: p.id, upstreamModel: "llama-70b" }] }));
 };
 
-describe("automatic routes", () => {
+describe("keeping the model list current", () => {
   let accId = 0;
   let providerId = 0;
 
-  it("does nothing while switched off", async () => {
-    await app.request("/api/auto-routes", j({ ...settings, enabled: false }, "PUT"));
+  it("tests new models, then ranks the working ones into the auto route", async () => {
     const p = await (await app.request("/api/providers", j({ name: "Mock", baseUrl: `${base}/v1` }))).json();
     providerId = p.id;
     accId = (await (await app.request("/api/accounts", j({ providerId: p.id, label: "a", apiKey: "k" }))).json()).id;
-    expect(await tick()).toBe(false);
-    expect(await routesNow()).toHaveLength(0);
-  });
-
-  it("tests new models and builds a route per use case", async () => {
-    await app.request("/api/auto-routes", j(settings, "PUT"));
-    await settle();
-    expect((await routesNow()).map((r) => r.alias).filter((a) => a !== "auto").sort()).toEqual(["chat", "coding"]);
-    expect((await models("coding"))[0]).toBe("qwen3-coder-32b");
-    expect((await route("coding")).auto).toBe(true);
-    const v = await view();
-    expect(v.eligible).toBe(3);
-    expect(v.state.created.sort()).toEqual(["chat", "coding"]);
+    expect(await tick()).toBe(true);
+    expect(await models("auto")).toHaveLength(3);
+    expect((await route("auto")).auto).toBe(true);
+    expect((await models("auto"))[0]).toBe("llama-70b"); // the strongest name leads
   });
 
   it("picks up a new model after a sync, and drops one that stops working", async () => {
     listed = [...listed, "devstral-70b"];
     await app.request(`/api/accounts/${accId}/sync`, { method: "POST" });
-    await tick(true);
-    expect(await models("coding")).toContain("devstral-70b"); // tested automatically, then used
+    await tick();
+    expect(await models("auto")).toContain("devstral-70b"); // tested automatically, then used
 
     failing = new Set(["qwen3-coder-32b"]);
     await app.request(`/api/accounts/${accId}/check`, j({ apply: true }));
-    await tick(true);
-    expect(await models("coding")).not.toContain("qwen3-coder-32b");
+    await tick();
+    expect(await models("auto")).not.toContain("qwen3-coder-32b");
   });
 
   it("leaves a rate-limited new model untested instead of switching it off", async () => {
     limited = new Set(["kimi-k2"]);
     listed = [...listed, "kimi-k2"];
     await app.request(`/api/accounts/${accId}/sync`, { method: "POST" });
-    await tick(true);
+    await tick();
     const d = (await (await app.request(`/api/accounts/${accId}/models`)).json()).details.find((m: { id: string }) => m.id === "kimi-k2");
     expect(d).toMatchObject({ enabled: true, testStatus: null });
   });
 
-  it("never changes a route you made or edited", async () => {
-    const coding = await route("coding");
-    await app.request(`/api/routes/${coding.id}`, j({ targets: [{ providerId, upstreamModel: "llama-70b" }] }, "PATCH"));
-    expect((await route("coding")).auto).toBe(false);
-    await tick(true);
-    expect(await models("coding")).toEqual(["llama-70b"]);
-    expect((await view()).state.kept).toContain("coding");
-  });
-
-  it("removes its own route when the use case is unticked, keeping yours", async () => {
-    await app.request("/api/auto-routes", j({ ...settings, categories: ["reasoning"] }, "PUT"));
-    await settle();
-    expect((await routesNow()).map((r) => r.alias).filter((a) => a !== "auto").sort()).toEqual(["coding", "reasoning"]);
-  });
-
-  it("re-routes one route on demand, even one you edited", async () => {
-    const coding = await route("coding");
-    expect(await models("coding")).toEqual(["llama-70b"]);
-    const res = await (await app.request(`/api/routes/${coding.id}/reroute`, { method: "POST" })).json();
-    expect(res).toMatchObject({ alias: "coding", changed: true });
-    expect(await models("coding")).toContain("devstral-70b");
-    expect((await app.request("/api/routes/99999/reroute", { method: "POST" })).status).toBe(404);
-  });
-
-  it("re-orders a route of your own and drops models that no longer work", async () => {
-    const made = await (await app.request("/api/routes", j({ alias: "mine", strategy: "priority", targets: [{ providerId, upstreamModel: "ghost-model" }, { providerId, upstreamModel: "llama-70b" }, { providerId, upstreamModel: "devstral-70b" }] }))).json();
-    const res = await (await app.request(`/api/routes/${made.id}/reroute`, { method: "POST" })).json();
-    expect(res.changed).toBe(true);
-    expect(res.removed.join()).toContain("ghost-model");
-    expect(await models("mine")).not.toContain("ghost-model");
-    expect((await models("mine")).length).toBe(2);
-  });
-
-  it("re-routes everything at once", async () => {
-    const res = await (await app.request("/api/routes/reroute-all", { method: "POST" })).json();
-    expect(Array.isArray(res.routes)).toBe(true);
-    expect(res.routes.length).toBeGreaterThan(0);
+  it("never changes a route of that name that you made", async () => {
+    const auto = await route("auto");
+    await app.request(`/api/routes/${auto.id}`, j({ auto: false, targets: [{ providerId, upstreamModel: "llama-70b" }] }, "PATCH"));
+    await tick();
+    expect(await models("auto")).toEqual(["llama-70b"]);
+    await app.request(`/api/routes/${auto.id}`, { method: "DELETE" });
   });
 });
 
@@ -206,6 +168,7 @@ describe("the auto model through the API", () => {
 describe("a model that writes its tool call as text", () => {
   it("still reaches the agent as a tool call, and the log says so", async () => {
     failing = new Set();
+    await ensureCoding();
     const key = (await (await app.request("/api/keys", j({ name: "tools" }))).json()).key as string;
     const headers = { "content-type": "application/json", authorization: `Bearer ${key}` };
     const res = await app.request("/v1/chat/completions", {
@@ -237,6 +200,7 @@ describe("a provider deleted while routes were being ranked", () => {
 
 describe("listing models for a key limited to routes", () => {
   it("does not ask the providers for their catalogues", async () => {
+    await ensureCoding();
     const { keyMayUseProvider } = await import("../src/routes/v1.js");
     expect(keyMayUseProvider(["auto", "best", "coding"], "Mock")).toBe(false);
     expect(keyMayUseProvider(["Mock/llama-70b"], "Mock")).toBe(true);

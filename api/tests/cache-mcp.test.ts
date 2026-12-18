@@ -27,6 +27,7 @@ beforeAll(async () => {
   await new Promise((r) => upstream.once("listening", r));
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   const p = await json("/api/providers", { name: "Mock", baseUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1` });
   await json("/api/accounts", { providerId: p.id, label: "main", apiKey: "sk-x", planKind: "paid" });
   await json("/api/routes", { alias: "coding", strategy: "priority", targets: [{ providerId: p.id, upstreamModel: "m" }] });
@@ -81,25 +82,12 @@ describe("MCP server", () => {
     expect((await rpc("initialize", { protocolVersion: "2025-03-26" })).result.protocolVersion).toBe("2025-03-26");
     expect((await post("/mcp", { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
     const names = (await rpc("tools/list")).result.tools.map((t: { name: string }) => t.name);
-    expect(names).toContain("list_routes");
     expect(names).toContain("free_models");
-    expect(names).not.toContain("reroute");
-    expect(names).not.toContain("add_route_model");
-    expect((await rpc("tools/call", { name: "set_route_enabled", arguments: { route: "coding", enabled: false } })).error.message).toContain("admin");
-    expect((await rpc("tools/call", { name: "list_routes" })).result.content[0].text).toContain("Mock/m");
+    for (const gone of ["list_routes", "reroute", "set_route_enabled", "add_route_model", "remove_route_model"]) expect(names).not.toContain(gone);
     expect((await rpc("tools/call", { name: "usage_summary" })).result.isError).toBeUndefined();
     expect((await rpc("tools/call", { name: "list_resting" })).result.isError).toBeUndefined();
     expect((await rpc("tools/call", { name: "free_models" })).result.isError).toBeUndefined();
-    expect((await rpc("tools/call", { name: "reroute" })).error.message).toContain("admin");
+    expect((await rpc("tools/call", { name: "reroute" })).error.message).toContain("Unknown tool");
     expect((await rpc("tools/call", { name: "recent_requests", arguments: { limit: 2 } })).result.content[0].text).toContain("coding");
-  });
-
-  it("lets an admin change a route", async () => {
-    process.env.ADMIN_TOKEN = "admin-test-token";
-    const call = (name: string, args: object) => rpc("tools/call", { name, arguments: args }, "admin-test-token");
-    expect((await call("add_route_model", { route: "coding", model: "Mock/org/second" })).result.content[0].text).toContain("Mock/org/second");
-    expect((await call("remove_route_model", { route: "coding", model: "Mock/org/second" })).result.content[0].text).not.toContain("second");
-    expect((await call("remove_route_model", { route: "coding", model: "Mock/m" })).result.isError).toBe(true);
-    delete process.env.ADMIN_TOKEN;
   });
 });

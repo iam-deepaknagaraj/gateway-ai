@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { ArrowRight, Check, CircleCheck, KeyRound, Search } from "lucide-react"
 import { API, api, onError } from "@/lib/api"
-import type { Preset, Provider, Route } from "@/lib/api-types"
+import type { Preset, Provider, Ranking } from "@/lib/api-types"
 import { useInvalidate, usePresets, useProviders } from "@/lib/queries"
 import { ConnectDialog } from "@/components/connect-dialog"
 import { copy, PageHeader } from "@/components/common"
@@ -53,9 +53,9 @@ export function SetupPage() {
     onError,
   })
 
-  // Routes build themselves once an account is added, so keep looking until they arrive.
-  const routeList = useQuery({ queryKey: ["routes"], queryFn: () => api<Route[]>("/api/routes"), enabled: step === 1, refetchInterval: (query) => (query.state.data?.length ? false : 3000) })
-  const routes = routeList.data?.map((r) => r.alias) ?? []
+  // The models appear once the gateway has tested them, so keep looking until some arrive.
+  const ranking = useQuery({ queryKey: ["ranking"], queryFn: () => api<Ranking>("/api/ranking"), enabled: step === 1, refetchInterval: (query) => (query.state.data?.models.length ? false : 3000) })
+  const ready = ranking.data?.models.filter((m) => m.enabled && m.status === "ok").length ?? 0
 
   const makeKey = useMutation({
     mutationFn: () => api<{ key: string }>("/api/keys", { method: "POST", json: { name: "my-app" } }),
@@ -66,7 +66,7 @@ export function SetupPage() {
     onError,
   })
 
-  const model = routes.length ? "auto" : preset ? `${preset.name}/<model>` : "auto"
+  const model = ready ? "auto" : preset ? `${preset.name}/<model>` : "auto"
   const base = `${API || window.location.origin}/v1`
   const snippet = `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer ${gwKey ?? "YOUR_KEY"}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hello"}]}'`
 
@@ -141,13 +141,10 @@ export function SetupPage() {
                 {makeKey.isPending ? <Spinner className="animate-spin" /> : <KeyRound />} Create my key
               </Button>
             )}
-            {routes.length > 0 && (
+            {ready > 0 && (
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 <CircleCheck className="size-4 text-emerald-500" />
-                Routes ready:
-                {routes.map((r) => (
-                  <Badge key={r} variant="secondary">{r}</Badge>
-                ))}
+                {ready} {ready === 1 ? "model is" : "models are"} ready. Use the model name <Badge variant="secondary">auto</Badge>
               </p>
             )}
             <div>

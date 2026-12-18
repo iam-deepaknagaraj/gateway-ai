@@ -134,9 +134,6 @@ export function ModelsPage() {
             ))}
             {ranking.isSuccess && shown.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted-foreground">No model matches “{q}”.</li>}
           </ul>
-          <p className="mt-4 text-xs text-muted-foreground">
-            Want your own named fallback list, like coding or fast? <Link to="/routes" className="underline underline-offset-4">Open custom routes</Link>.
-          </p>
         </>
       )}
     </>

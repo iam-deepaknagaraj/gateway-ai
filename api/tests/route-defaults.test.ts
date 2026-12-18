@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { applyRouteDefaults, CONCISE_NOTE } from "../src/gateway/route-defaults.js";
-import { judgeOrder, type Candidate } from "../src/gateway/route-planner.js";
 import { dropRepeats, shortenToolOutput, shortenTools } from "../src/gateway/shorten.js";
 
 const base = { model: "coding", messages: [{ role: "user", content: "hi" }] };
@@ -67,19 +66,6 @@ describe("prompt prefix stays stable between steps", () => {
     }
     // older results are rewritten in blocks of four, so three steps out of four must leave the whole earlier prompt alone
     expect(stable / steps).toBeGreaterThanOrEqual(0.7);
-  });
-});
-
-describe("choosing the AI that updates routes", () => {
-  const cand = (model: string, extra: Partial<Candidate> = {}): Candidate => ({ key: `1:${model}`, providerId: 1, providerName: "P", accountId: 1, accountLabel: "a", model, free: true, tested: true, ...extra });
-
-  it("prefers a capable model that answers quickly over the biggest one that thinks for a long time", () => {
-    const order = judgeOrder([cand("nvidia/nemotron-3-ultra-550b-a55b:free"), cand("deepseek-r1"), cand("llama-3.3-70b-versatile", { testMs: 700 }), cand("gemini-2.5-flash", { testMs: 600 })]);
-    expect(order[0].model).not.toMatch(/ultra|r1/);
-  });
-
-  it("puts a model that has passed a test before one that never has", () => {
-    expect(judgeOrder([cand("gpt-5", { tested: false }), cand("llama-3.3-70b-versatile", { testMs: 900 })])[0].model).toBe("llama-3.3-70b-versatile");
   });
 });
 

@@ -13,6 +13,7 @@ const UI_DIR = join(process.cwd(), "tests", ".tmp-ui");
 beforeAll(async () => {
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
 });
 afterEach(() => {
   delete process.env.ADMIN_TOKEN;

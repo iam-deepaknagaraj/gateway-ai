@@ -4,7 +4,6 @@ import { DashboardPage } from "@/pages/dashboard"
 import { ModelsPage } from "@/pages/models"
 import { ProviderDetailPage } from "@/pages/provider-detail"
 import { AccountDetailPage } from "@/pages/account-detail"
-import { RoutesPage } from "@/pages/routes"
 import { OpenRouterCallbackPage } from "@/pages/oauth-openrouter"
 
 import { ConnectPage } from "@/pages/connect"
@@ -40,10 +39,10 @@ const routeTree = root.addChildren([
   moved("/accounts"),
   moved("/accounts/new"),
   page("/accounts/$id", AccountDetailPage),
-  page("/routes", RoutesPage),
+  moved("/routes", "/models"),
   moved("/ide", "/connect"),
   page("/oauth/openrouter", OpenRouterCallbackPage),
-  moved("/routes/auto", "/routes"),
+  moved("/routes/auto", "/models"),
   page("/connect", ConnectPage),
   page("/logs", LogsPage),
   page("/sessions", SessionsPage),

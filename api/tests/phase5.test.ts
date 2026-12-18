@@ -53,6 +53,7 @@ beforeAll(async () => {
   const { migrateDb } = await import("../src/db/migrate.js");
   await migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   providerId = (await (await api("/api/providers", J("POST", { name: "Mock", baseUrl: `http://127.0.0.1:${port}/v1` }))).json()).id;
   await api("/api/accounts", J("POST", { providerId, label: "main", apiKey: "sk-x", planKind: "paid" }));
 });

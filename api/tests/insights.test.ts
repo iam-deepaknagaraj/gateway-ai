@@ -26,6 +26,7 @@ beforeAll(async () => {
   await new Promise((r) => upstream.once("listening", r));
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   const providerId = (await json("/api/providers", { name: "Mock", baseUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1` })).id;
   const accountId = (await json("/api/accounts", { providerId, label: "main", apiKey: "sk", planKind: "paid", rpd: 100 })).id;
   await get(`/api/accounts/${accountId}/models?refresh=1`);

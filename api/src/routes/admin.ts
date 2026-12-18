@@ -4,25 +4,21 @@ import { agentState, checkAgents, testAgent } from "../gateway/agent-check.js";
 import { knownLimits } from "../gateway/known-limits.js";
 import { catalogInfo, providerNote, updateCatalog } from "../providers/free-limits.js";
 import { checkForUpdate } from "../lib/update-check.js";
-import { BORROWED, resolve } from "../gateway/router.js";
-import { modelRecords } from "../gateway/model-record.js";
 import { limitsFor } from "../gateway/model-limits.js";
 import { Hono } from "hono";
 import { and, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { db } from "../db/client.js";
-import { accounts, gatewayKeys, providers, routeTargets, routes, usageLogs, accountModels, modelLimits } from "../db/schema.js";
+import { accounts, gatewayKeys, providers, usageLogs, accountModels, modelLimits } from "../db/schema.js";
 import { decrypt, encrypt, newGatewayKey, sha256 } from "../lib/crypto.js";
 import { usageFor } from "../gateway/router.js";
-import { STRATEGIES } from "../gateway/strategies.js";
 import { VERSION } from "../lib/version.js";
 import { PRESETS } from "../providers/presets.js";
 import { ADAPTER_TYPES, getAdapter } from "../providers/registry.js";
 import { AUTH_METHODS, UpstreamError } from "../providers/types.js";
 import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.js";
-import { autoRoutesTick, kickAutoRoutes, autoStatus, rerouteAll, rerouteRoute, getAutoConfig, getAutoState, setAutoConfig } from "../gateway/auto-routes.js";
-import { CATEGORIES, candidatePool, judgeOrder, suggestRoutes } from "../gateway/route-planner.js";
+import { kickAutoRoutes } from "../gateway/auto-routes.js";
 import { mountSecurity } from "./admin-security.js";
 import { mountOps } from "./admin-ops.js";
 import { usageReport } from "../gateway/usage-report.js";
@@ -33,7 +29,7 @@ import { workingModels } from "../gateway/model-overview.js";
 import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, checkAccount, checkAllAccounts, checkState, testAccountModel } from "../gateway/model-check.js";
-import { clearRouteDefaults, collectModels, handleChat, passthrough } from "./v1.js";
+import { collectModels, handleChat, passthrough } from "./v1.js";
 
 // NOTE: admin API is unauthenticated and meant for local use only (server binds to 127.0.0.1).
 export const admin = new Hono();
@@ -61,8 +57,6 @@ const idParam = (c: { req: { param: (k: string) => string } }) => Number(c.req.p
 const strip = <T extends { encryptedCredential?: unknown }>({ encryptedCredential: _omit, ...rest }: T) => rest;
 
 /* ───────── providers ───────── */
-
-const CODING_REQUEST = 40_000; // tokens: what a coding session grows to
 
 admin.get("/provider-presets", (c) => c.json(PRESETS.map((p) => ({ ...p, auth: authOptionsForPreset(p) }))));
 admin.get("/providers", async (c) => {
@@ -387,26 +381,7 @@ admin.get("/accounts/:id", async (c) => {
   });
 });
 
-/* ───────── routes ───────── */
-
-const targetSchema = z.object({ providerId: z.number().int(), upstreamModel: z.string().min(1), accountId: z.number().int().nullable().default(null) });
-
-// What would happen to a coding request (large, with tools) sent to each route right now.
-admin.get("/route-health", async (c) => {
-  const rows = await db.select().from(routes).where(eq(routes.enabled, true)).orderBy(routes.id);
-  return c.json(
-    await Promise.all(
-      rows.map(async (r) => {
-        const out = await resolve(r.alias, { tokens: CODING_REQUEST, tools: true, peek: true });
-        if (!out.ok) return { route: r.alias, state: "blocked" as const, message: out.message };
-        const own = out.candidates.filter((x) => x.position < BORROWED);
-        if (!own.length) return { route: r.alias, state: "backup" as const, message: `None of ${r.alias}'s own models can take a large coding request right now. Your other models would stand in.` };
-        if (own.every((x) => x.agent === "fail")) return { route: r.alias, state: "backup" as const, message: `The only models in ${r.alias} that can take a large request failed the agent test.` };
-        return { route: r.alias, state: "ok" as const, message: `${own.length} model${own.length === 1 ? "" : "s"} ready` };
-      }),
-    ),
-  );
-});
+/* ───────── checks ───────── */
 
 // Test the models your routes use for coding-agent work, in the background; poll GET /agent-check.
 admin.get("/agent-check", (c) => c.json(agentState));
@@ -437,186 +412,8 @@ admin.post("/known-limits", async (c) => {
   return c.json({ filled });
 });
 
-admin.get("/routes", async (c) => {
-  const [rs, ts] = await Promise.all([db.select().from(routes).orderBy(routes.id), db.select().from(routeTargets).orderBy(routeTargets.position)]);
-  const [records, accs, checks] = await Promise.all([
-    modelRecords(),
-    db.select({ id: accounts.id, providerId: accounts.providerId }).from(accounts),
-    db.select({ accountId: accountModels.accountId, model: accountModels.model, status: accountModels.agentStatus, note: accountModels.agentNote, ctx: accountModels.contextWindow }).from(accountModels),
-  ]);
-  // the largest context any account that could serve a target reports for it (null when no provider says)
-  const contextOf = (t: { providerId: number; upstreamModel: string; accountId: number | null }) => {
-    const sizes = checks.filter((x) => x.model === t.upstreamModel && x.ctx != null && accs.some((a) => a.id === x.accountId && a.providerId === t.providerId && (t.accountId == null || a.id === t.accountId))).map((x) => x.ctx as number);
-    return sizes.length ? Math.max(...sizes) : null;
-  };
-  // the best verdict among the accounts that could serve a target
-  const agentOf = (t: (typeof ts)[number]) => {
-    const found = checks.filter((x) => x.model === t.upstreamModel && x.status && accs.some((a) => a.id === x.accountId && a.providerId === t.providerId && (t.accountId == null || a.id === t.accountId)));
-    const best = found.find((x) => x.status === "ok") ?? found[0];
-    return best ? { status: best.status, note: best.note } : null;
-  };
-  // a target's record is that model's across every account that could serve it
-  const recordOf = (t: (typeof ts)[number]) => {
-    const found = accs.filter((a) => a.providerId === t.providerId && (t.accountId == null || a.id === t.accountId)).flatMap((a) => records.get(`${a.id}:${t.upstreamModel}`) ?? []);
-    const ok = found.reduce((n, x) => n + x.ok, 0);
-    return found.length ? { total: found.reduce((n, x) => n + x.total, 0), ok, avgMs: ok ? found.reduce((n, x) => n + (x.avgMs ?? 0) * x.ok, 0) / ok : null } : null;
-  };
-  return c.json(rs.map((r) => ({ ...r, targets: ts.filter((t) => t.routeId === r.id).map((t) => ({ ...t, record: recordOf(t), agent: agentOf(t), context: contextOf(t) })) })));
-});
-admin.post(
-  "/routes",
-  zValidator(
-    "json",
-    z.object({
-      alias: z.string().min(1).refine((a) => !a.includes("/"), "alias must not contain '/'"),
-      strategy: z.enum(STRATEGIES).default("priority"),
-      maxTokens: z.number().int().min(1).max(1_000_000).nullable().optional(),
-      concise: z.boolean().optional(),
-      targets: z.array(targetSchema).min(1),
-    }),
-  ),
-  async (c) => {
-    const { targets, ...r } = c.req.valid("json");
-    const [route] = await db.insert(routes).values(r).returning().catch(() => []);
-    if (!route) return c.json({ error: "alias already exists" }, 409);
-    await db.insert(routeTargets).values(targets.map((t, i) => ({ ...t, routeId: route.id, position: i })));
-    clearRouteDefaults();
-    return c.json(route, 201);
-  },
-);
-admin.patch(
-  "/routes/:id",
-  zValidator("json", z.object({ enabled: z.boolean().optional(), strategy: z.enum(STRATEGIES).optional(), maxTokens: z.number().int().min(1).max(1_000_000).nullable().optional(), concise: z.boolean().optional(), targets: z.array(targetSchema).min(1).optional() })),
-  async (c) => {
-    const id = idParam(c);
-    const { targets, ...rest } = c.req.valid("json");
-    // Changing what a route does makes it yours: automatic routes stop touching it. Just switching it on/off does not.
-    const taken = targets || rest.strategy ? { ...rest, auto: false } : rest;
-    if (Object.keys(taken).length) await db.update(routes).set(taken).where(eq(routes.id, id));
-    if (targets) {
-      await db.delete(routeTargets).where(eq(routeTargets.routeId, id));
-      await db.insert(routeTargets).values(targets.map((t, i) => ({ ...t, routeId: id, position: i })));
-    }
-    clearRouteDefaults();
-    const [row] = await db.select().from(routes).where(eq(routes.id, id));
-    return row ? c.json(row) : c.json({ error: "not found" }, 404);
-  },
-);
-// ── automatic routes (keeps itself up to date) ──
-const autoView = async () => {
-  const [config, state, pool, all] = await Promise.all([getAutoConfig(), getAutoState(), candidatePool(), candidatePool({ testedOnly: false })]);
-  return { config, state, busy: autoStatus.busy, step: autoStatus.step, eligible: pool.length, untested: all.length - pool.length, useCases: CATEGORIES.map((c) => ({ id: c.id, alias: c.alias, label: c.label })) };
-};
-admin.get("/auto-routes", async (c) => c.json(await autoView()));
-admin.put(
-  "/auto-routes",
-  zValidator(
-    "json",
-    z.object({
-      enabled: z.boolean(),
-      mode: z.enum(["ai", "heuristic"]),
-      categories: z.array(z.string()).min(1, "pick at least one use case"),
-      per: z.number().int().min(1).max(10),
-      strategy: z.enum(STRATEGIES),
-      testNew: z.enum(["off", "free", "all"]),
-    }),
-  ),
-  async (c) => {
-    const cfg = c.req.valid("json");
-    await setAutoConfig(cfg);
-    if (cfg.enabled) void autoRoutesTick(true).catch((e) => console.warn("automatic routes failed:", e instanceof Error ? e.message : e));
-    await new Promise((r) => setTimeout(r, 30)); // let it flip to busy
-    return c.json(await autoView());
-  },
-);
 // Asks npm for the newest version. Runs only when the button is pressed; nothing checks in the background.
 admin.post("/update/check", async (c) => c.json(await checkForUpdate(true)));
-
-// Re-rank one route, or all of them, on demand.
-admin.post("/routes/reroute-all", async (c) => c.json({ routes: await rerouteAll() }));
-admin.post("/routes/:id/reroute", async (c) => {
-  const res = await rerouteRoute(Number(c.req.param("id")));
-  return res ? c.json(res) : c.json({ error: "no such route" }, 404);
-});
-admin.post("/auto-routes/run", async (c) => {
-  void autoRoutesTick(true).catch((e) => console.warn("automatic routes failed:", e instanceof Error ? e.message : e));
-  await new Promise((r) => setTimeout(r, 30));
-  return c.json(await autoView());
-});
-
-// ── auto-build routes ──
-admin.get("/routes-auto/categories", async (c) => {
-  const [pool, all] = await Promise.all([candidatePool(), candidatePool({ testedOnly: false })]);
-  const judge = judgeOrder(pool)[0];
-  return c.json({
-    categories: CATEGORIES,
-    poolSize: pool.length,
-    untested: all.length - pool.length, // switched on but never tested (or failed): left out of auto-built routes
-    judges: judgeOrder(pool).slice(0, 40).map((x) => ({ providerId: x.providerId, providerName: x.providerName, model: x.model, tested: x.tested })),
-    defaultJudge: judge ? { providerId: judge.providerId, providerName: judge.providerName, model: judge.model, tested: judge.tested } : null,
-  });
-});
-
-// Propose routes from the models that are switched on. Saves nothing.
-admin.post(
-  "/routes-auto/suggest",
-  zValidator(
-    "json",
-    z.object({
-      mode: z.enum(["ai", "heuristic"]).default("ai"),
-      categories: z.array(z.string()).default([]),
-      custom: z.array(z.object({ alias: z.string().min(1).regex(/^[^/\s]+$/), description: z.string().min(3).max(300) })).max(10).default([]),
-      per: z.number().int().min(1).max(10).default(5),
-      judge: z.object({ providerId: z.number().int(), model: z.string() }).optional(),
-      tiers: z.array(z.enum(["all", "high", "medium", "low"])).default(["all"]),
-    }),
-  ),
-  async (c) => {
-    const b = c.req.valid("json");
-    if (!b.categories.length && !b.custom.length) return c.json({ error: "pick at least one use case" }, 400);
-    return c.json(await suggestRoutes(b));
-  },
-);
-
-// Create the reviewed routes. Existing aliases are only changed when replace is true.
-admin.post(
-  "/routes-auto/apply",
-  zValidator(
-    "json",
-    z.object({
-      replace: z.boolean().default(false),
-      routes: z.array(z.object({ alias: z.string().min(1).regex(/^[^/\s]+$/), strategy: z.enum(STRATEGIES).default("priority"), targets: z.array(targetSchema.pick({ providerId: true, upstreamModel: true })).min(1) })).min(1).max(200),
-    }),
-  ),
-  async (c) => {
-    const { routes: list, replace } = c.req.valid("json");
-    const out = { created: [] as string[], replaced: [] as string[], skipped: [] as string[] };
-    for (const r of list) {
-      const [existing] = await db.select().from(routes).where(eq(routes.alias, r.alias));
-      const targets = r.targets.map((t, i) => ({ providerId: t.providerId, upstreamModel: t.upstreamModel, accountId: null, position: i }));
-      if (existing) {
-        if (!replace) {
-          out.skipped.push(r.alias);
-          continue;
-        }
-        await db.update(routes).set({ strategy: r.strategy, enabled: true, auto: false }).where(eq(routes.id, existing.id));
-        await db.delete(routeTargets).where(eq(routeTargets.routeId, existing.id));
-        await db.insert(routeTargets).values(targets.map((t) => ({ ...t, routeId: existing.id })));
-        out.replaced.push(r.alias);
-      } else {
-        const [row] = await db.insert(routes).values({ alias: r.alias, strategy: r.strategy }).returning();
-        await db.insert(routeTargets).values(targets.map((t) => ({ ...t, routeId: row.id })));
-        out.created.push(r.alias);
-      }
-    }
-    return c.json(out);
-  },
-);
-
-admin.delete("/routes/:id", async (c) => {
-  await db.delete(routes).where(eq(routes.id, idParam(c)));
-  return c.body(null, 204);
-});
 
 /* ───────── gateway keys ───────── */
 
