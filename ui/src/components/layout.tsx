@@ -17,7 +17,7 @@ import { api, AUTH_EVENT, getToken } from "@/lib/api"
 import type { Me } from "@/lib/api-types"
 import { EASE } from "@/lib/motion"
 
-const TITLES: Record<string, string> = { "/setup": "Setup guide", "/accounts": "Account" }
+const TITLES: Record<string, string> = { "/accounts": "Key" }
 
 /** The name of this page, for the browser tab. */
 function where(path: string) {
@@ -67,8 +67,8 @@ function UserMenu() {
           </div>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => void navigate({ to: "/profile" })}>
-          <UserRound /> Profile
+        <DropdownMenuItem onClick={() => void navigate({ to: "/settings", hash: "account" })}>
+          <UserRound /> Account
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => void navigate({ to: "/settings" })}>
           <Settings /> Settings

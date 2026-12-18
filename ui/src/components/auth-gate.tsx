@@ -103,7 +103,7 @@ function SetupScreen({ needToken, onDone }: { needToken: boolean; onDone: () => 
     }
   })
   return (
-    <AuthShell title="Create your admin account" description="First run: this account manages providers, keys and routes. You can add more users later.">
+    <AuthShell title="Create your admin account" description="First run: this account manages your keys, models and apps. You can add more users later.">
       <TextField control={form.control} name="username" label="Username" required autoComplete="username" autoFocus />
       <TextField control={form.control} name="password" label="Password" required type="password" autoComplete="new-password" description="At least 8 characters" />
       <TextField control={form.control} name="confirm" label="Confirm password" required type="password" autoComplete="new-password" />

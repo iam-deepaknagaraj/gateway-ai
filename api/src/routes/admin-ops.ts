@@ -25,7 +25,6 @@ const toRow = ({ expiresAt, allowedModels, ...rest }: { expiresAt?: string | nul
   ...(allowedModels !== undefined ? { allowedModels: allowedModels && allowedModels.length ? allowedModels : null } : {}),
 });
 
-type Alert = { level: "error" | "warn" | "info"; kind: string; title: string; detail: string; link: string };
 
 /** Gateway keys with limits and usage, prices, alerts, backups. */
 export function mountOps(admin: Hono) {
@@ -67,50 +66,6 @@ export function mountOps(admin: Hono) {
       return done.length ? c.json({ ok: true }) : c.json({ error: "model not found" }, 404);
     },
   );
-
-  /* ───────── things that need attention ───────── */
-  admin.get("/alerts", async (c) => {
-    const alerts: Alert[] = [];
-    const now = Date.now();
-    const [accs, provs, keys, spend] = await Promise.all([db.select().from(accounts).where(eq(accounts.enabled, true)), db.select().from(providers), db.select().from(gatewayKeys), monthSpend()]);
-    const pname = new Map(provs.map((p) => [p.id, p.name]));
-    const label = (a: (typeof accs)[number]) => `${pname.get(a.providerId) ?? "?"} · ${a.label}`;
-    const rejected = await db
-      .select({ id: usageLogs.accountId, n: sql<number>`count(*)::int` })
-      .from(usageLogs)
-      .where(and(gte(usageLogs.ts, sql`now() - interval '1 hour'`), inArray(usageLogs.status, [401, 403]), sql`${usageLogs.accountId} is not null`))
-      .groupBy(usageLogs.accountId);
-    const rejectedBy = new Map(rejected.map((r) => [r.id, r.n]));
-
-    for (const a of accs) {
-      const link = `/providers/${a.providerId}`;
-      const used = spend.get(a.id) ?? 0;
-      if (a.monthlyBudgetUsd) {
-        const pct = (used / a.monthlyBudgetUsd) * 100;
-        if (pct >= 100) alerts.push({ level: "error", kind: "budget", title: `${label(a)} reached its monthly budget`, detail: `$${used.toFixed(2)} of $${a.monthlyBudgetUsd}. The gateway has stopped using this account until next month.`, link });
-        else if (pct >= 80) alerts.push({ level: "warn", kind: "budget", title: `${label(a)} used ${Math.round(pct)}% of its monthly budget`, detail: `$${used.toFixed(2)} of $${a.monthlyBudgetUsd}.`, link });
-      }
-      if (rejectedBy.get(a.id)) alerts.push({ level: "error", kind: "key", title: `${label(a)}: the provider rejected the API key`, detail: `${rejectedBy.get(a.id)} request(s) in the last hour got 401/403. The key may be invalid or expired.`, link });
-      if (a.cooldownUntil && a.cooldownUntil.getTime() > now) alerts.push({ level: "warn", kind: "cooldown", title: `${label(a)} is cooling down`, detail: `Skipped until ${a.cooldownUntil.toLocaleTimeString()} after errors or a rate limit.`, link });
-      const fresh = a.rlUpdatedAt && now - a.rlUpdatedAt.getTime() < 10 * 60_000;
-      if (fresh && a.rlReqLimit && a.rlReqRemaining != null && a.rlReqRemaining / a.rlReqLimit <= 0.1 && a.rlReqRemaining > 0) alerts.push({ level: "warn", kind: "quota", title: `${label(a)} is nearly out of requests`, detail: `The provider reports ${a.rlReqRemaining} of ${a.rlReqLimit} left in this window.`, link });
-    }
-    for (const k of keys.filter((k) => !k.revokedAt)) {
-      const link = "/keys";
-      if (k.expiresAt) {
-        const days = (k.expiresAt.getTime() - now) / 86_400_000;
-        if (days <= 0) alerts.push({ level: "warn", kind: "key-expiry", title: `Gateway key "${k.name}" has expired`, detail: "Clients using it now get 401.", link });
-        else if (days <= 3) alerts.push({ level: "info", kind: "key-expiry", title: `Gateway key "${k.name}" expires in ${Math.ceil(days)} day(s)`, detail: "Create a new key and update your clients.", link });
-      }
-      if (k.dailyTokens || k.dailyBudgetUsd) {
-        const u = await keyUsage(k.id);
-        if (k.dailyTokens && u.tokens >= k.dailyTokens * 0.8) alerts.push({ level: u.tokens >= k.dailyTokens ? "error" : "warn", kind: "key-limit", title: `Key "${k.name}" ${u.tokens >= k.dailyTokens ? "hit" : "is near"} its daily token limit`, detail: `${u.tokens.toLocaleString()} of ${k.dailyTokens.toLocaleString()} tokens in the last 24 hours.`, link });
-        if (k.dailyBudgetUsd && u.cost >= k.dailyBudgetUsd * 0.8) alerts.push({ level: u.cost >= k.dailyBudgetUsd ? "error" : "warn", kind: "key-limit", title: `Key "${k.name}" ${u.cost >= k.dailyBudgetUsd ? "hit" : "is near"} its daily budget`, detail: `$${u.cost.toFixed(2)} of $${k.dailyBudgetUsd} in the last 24 hours.`, link });
-      }
-    }
-    const rank = { error: 0, warn: 1, info: 2 } as const;
-    return c.json(alerts.sort((a, b) => rank[a.level] - rank[b.level]));
-  });
 
   /* ───────── backup and restore ───────── */
   admin.get("/backup", async (c) => {

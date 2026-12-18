@@ -1,8 +1,7 @@
 import { Stagger } from "@/components/motion"
-import { Link } from "@tanstack/react-router"
-import { ArrowRight } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { HashTabs } from "@/components/hash-tabs"
+import { AccountPanel, SecurityPanel } from "@/pages/profile"
 import { UsersPanel } from "@/components/users-panel"
 import { AuditCard } from "@/components/audit-card"
 import { BackupCard } from "@/components/backup-card"
@@ -15,7 +14,6 @@ import { useSettings } from "@/lib/queries"
 import { PageHeader } from "@/components/common"
 import { ReplayCard } from "@/components/replay"
 import { Badge } from "@/components/ui/badge"
-import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 export function SettingsPage() {
@@ -24,35 +22,11 @@ export function SettingsPage() {
   const isAdmin = me.data?.role === "admin"
   return (
     <>
-      <PageHeader title="Settings" description="Who can sign in, backups, network access, activity log and server information." />
+      <PageHeader title="Settings" description="Your account, who can sign in, backups, network access and server information." />
       <HashTabs
         tabs={[
           { id: "general", label: "General", content: (
           <Stagger each className="grid gap-4">
-            <Card>
-              <CardContent className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">Connect your apps</div>
-                  <p className="text-sm text-muted-foreground">Ready-made setup for Cursor, Cline, Continue, Open WebUI, Aider, Python, Node and curl.</p>
-                </div>
-                <Link to="/agents" className={buttonVariants({ variant: "outline" })}>
-                  Open <ArrowRight />
-                </Link>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="font-semibold">Setup guide</div>
-                  <p className="text-sm text-muted-foreground">The two steps from nothing to a working endpoint.</p>
-                </div>
-                <Link to="/setup" className={buttonVariants({ variant: "outline" })}>
-                  Open <ArrowRight />
-                </Link>
-              </CardContent>
-            </Card>
-
             {isAdmin && <SaverCard />}
             <AboutCard />
             {isAdmin && <ReplayCard />}
@@ -95,6 +69,8 @@ export function SettingsPage() {
             </Card>
           </Stagger>
           ) },
+          { id: "account", label: "Account", content: <AccountPanel /> },
+          { id: "security", label: "Security", content: <SecurityPanel /> },
           { id: "users", label: "Users", content: <UsersPanel /> },
         ]}
       />

@@ -7,7 +7,7 @@ A local AI gateway (the project folder and ids keep the name `ai-routes`). It pu
 Point any OpenAI SDK, editor or script at `http://localhost:3000/v1` and Gateway decides which provider and account serves each request.
 
 ```
-your app ──▶  /v1/chat/completions  ──▶  route + strategy ──▶  Groq (free key A)
+your app ──▶  /v1/chat/completions  ──▶  ranked list ──▶  Groq (free key A)
  (OpenAI SDK)       gateway key            fallback on 429/5xx   ──▶  Gemini (free key B)
                                                                   ──▶  Anthropic (paid key)
 ```
@@ -39,7 +39,7 @@ gateway-ai              # gateway-ai --help lists the options; gateway-ai stop s
 
 Data is kept in `~/.gateway-ai/data` and settings in `~/.gateway-ai/.env`; `GATEWAY_HOME` moves both.
 
-**Start over:** `gateway-ai reset` deletes everything in the data folder (providers, accounts and keys, routes, gateway keys, users, logs, backups and the encryption key). It lists what will go, asks "Are you sure?" and needs you to type `yes`; `gateway-ai reset --yes` skips the question for scripts. It refuses to run while Gateway is running (use `gateway-ai stop` first) and keeps your `.env` file. It cannot be undone, so download a backup from Settings first if you might want your setup back.
+**Start over:** `gateway-ai reset` deletes everything in the data folder (providers, accounts and keys, gateway keys, users, logs, backups and the encryption key). It lists what will go, asks "Are you sure?" and needs you to type `yes`; `gateway-ai reset --yes` skips the question for scripts. It refuses to run while Gateway is running (use `gateway-ai stop` first) and keeps your `.env` file. It cannot be undone, so download a backup from Settings first if you might want your setup back.
 
 **From the source code** (installs, builds, starts and opens the browser; Ctrl+C stops it):
 
@@ -76,59 +76,55 @@ docker build -t gateway-ai . && docker run -d --name gateway-ai -p 3000:3000 -e 
 ### First 5 minutes
 
 0. Open the UI. On first run it asks you to **create an admin account** (username + password). After that it shows a sign-in screen. More users can be added under **Settings → Users**.
-1. **Providers** → **Add a provider**: pick one from the catalog (about 150 presets; filter by API key, no key needed or free tier). A connect window opens: paste the key, optionally copy your plan's daily limits, and press **Connect**.
-2. The same window shows the progress: the key is checked, the models are loaded and tested, and the working ones are added to routes. You can close it; the work carries on.
-3. **Connect** → pick your editor or app and press **+** beside **Gateway key** to create a key (shown once) and fill in the settings. Keys and their limits are under **Connect → Your keys**.
-   To set up Continue, Claude Code, Codex, Aider or OpenCode in one step, run the command the Connect page shows, or:
+1. **Keys** → **Add key**: pick a provider (about 150 are listed, free ones first), paste its key and press **Add**. Providers that need no key add in one click. The gateway loads the provider's models and tests them in the background.
+2. **Models** shows every working model in one ranked list. Pick a strategy (Balanced, Smartest, Fastest, Most reliable or Manual) and switch single models on or off. The model name **`auto`** always follows this list from the top.
+3. **Playground** → send a message. The line under the reply shows which provider and model answered, how long it took and any fallbacks.
+4. **Agents** → press **Create key**, then pick your editor or app. Its settings open with your key and `auto` already filled in. To set up Continue, Claude Code, Codex, Aider or OpenCode in one step, run the command shown there, or:
 
    ```bash
-   node api/scripts/setup.mjs continue --key ar-YOUR_GATEWAY_KEY --model auto,coding
+   node api/scripts/setup.mjs continue --key ar-YOUR_GATEWAY_KEY --model auto
    ```
 
    Copilot Chat (`copilot`), Zed (`zed`) and Goose (`goose`) work the same way. It edits only the gateway's entries and saves a copy of the old file. Add `--dry-run` to see the result first.
-4. Call the gateway:
+5. Call the gateway:
 
 ```bash
 curl http://localhost:3000/v1/chat/completions \
   -H "Authorization: Bearer ar-YOUR_GATEWAY_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model": "Groq/llama-3.3-70b-versatile", "messages": [{"role": "user", "content": "Hello"}]}'
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
 ```python
 from openai import OpenAI
 client = OpenAI(base_url="http://localhost:3000/v1", api_key="ar-YOUR_GATEWAY_KEY")
-print(client.chat.completions.create(model="smart", messages=[{"role": "user", "content": "Hi"}]).choices[0].message.content)
+print(client.chat.completions.create(model="auto", messages=[{"role": "user", "content": "Hi"}]).choices[0].message.content)
 ```
 
-5. Optional: **Routes** → create an alias like `smart` with several targets, so one model name fans out across providers.
+You can also name one model, such as `Groq/llama-3.3-70b-versatile`.
 
 ## Concepts
 
-- **Provider**: an upstream API (type + base URL). Types: `openai-compat`, `anthropic` (native Messages API, translated to OpenAI format), `ollama` / `keyless` (no key).
-- **Account**: credentials for a provider, with a plan (`free`, `subscription`, `paid`) and a *models to allow* setting (any / free only / paid only). A model counts as free if the provider says so (pricing of 0 or a `:free` id), otherwise it follows the account's plan. Keys are encrypted and never returned by the API. New accounts must pass a connection test first, and each account page lists the models it can use.
-- **Model name**: either `Provider/upstream-model` (for example `Groq/llama-3.3-70b-versatile`) or a **route alias**.
-- **Route**: an alias with ordered targets `(provider, model, optional pinned account)` and a strategy.
-- **Gateway key**: what *your apps* use to call `/v1`. Stored as a hash. Separate from provider keys.
+- **Provider key**: a key from a provider such as Groq or OpenRouter (an *account* in the database). Add it under **Keys**.
+- **Model name**: `auto` (the best working model right now) or `Provider/upstream-model`, for example `Groq/llama-3.3-70b-versatile`.
+- **Ranked list**: every model that passed its test, scored for intelligence (from its name: size, family, version), speed (the test and recent requests) and reliability (the share of your real requests that worked in the last 7 days, otherwise its last test). Single-language models such as Allam or Jais are left out.
+- **Gateway key**: what *your apps* use to call `/v1`. Stored as a hash. Separate from provider keys. Create them under **Agents** or **Keys → Gateway keys**, where each can carry limits.
 
 ### Strategies
 
-| Strategy | Order of candidates |
+The strategy decides how the ranked list is ordered. `auto` follows it from the top and moves down when a model is busy or fails.
+
+| Strategy | Order |
 |---|---|
-| `priority` | Target order, then account id |
-| `round-robin` | Rotates the starting point on every request |
-| `least-used` | Fewest requests in the last 24 h first |
-| `free-first` | `free`, then `subscription`, then `paid` |
-| `fastest` | Lowest recent response time first; models with no record keep their order after them |
-| `cheapest` | Lowest known price first; unknown prices keep their order after them |
-| `adaptive` | The route's order, weighed against each model's success and speed in the last few hours |
-| `quota` | The account with the most of its tightest limit still free first (per minute, per day, tokens per day, monthly budget). Accounts with no limit set count as fully free |
+| Balanced | Smart, quick and dependable, spread over your providers so one rate limit cannot stop you |
+| Smartest | The strongest models first, even if slower |
+| Fastest | The quickest answers first |
+| Most reliable | The models that fail least in your real requests first |
+| Manual | The order `auto` has now is kept; switching models on or off does not reorder it |
 
-The Models page shows each free model's context size and the limits its provider publishes, with a link to the page they came from. Providers that publish nothing are learned from their answers. **Update catalog** downloads a newer list from the project's repository; it runs only when you press it and sends nothing about you.
+A conversation stays with the model that answered it for 30 minutes after its last reply. If that model is resting, over a limit or gone, another takes over and is told so.
 
-A conversation stays with the model that answered it, on every route and strategy, for 30 minutes after its last reply. If that model is resting, over a limit or gone, another takes over and is told so. The strategy still decides where each new conversation starts.
-
-For a large request (over 8,000 tokens), your other tested free models with a big enough context wait behind the route's own, so an agent's long conversation still gets an answer when the route's large models are resting.
+For a large request (over 8,000 tokens), your other tested free models with a big enough context wait behind the list's own, so an agent's long conversation still gets an answer when the large models are resting.
 
 ### Other API styles
 
@@ -141,21 +137,21 @@ For a large request (over 8,000 tokens), your other tested free models with a bi
 
 ### Merged answers
 
-Call `merge/<route>` or `fusion/<route>` (for example `fusion/reasoning`) to have up to three of the route's models answer and the route write one reply from their drafts. It uses that many requests, and requests with tools are not merged.
+Call `merge/auto` or `fusion/auto` to have up to three of your top models answer and the first write one reply from their drafts. It uses that many requests, and requests with tools are not merged.
 
 ### Install on a phone or desktop
 
 Build both (`npm run build` in `api/` and `ui/`), then:
-- **Desktop:** `node api/scripts/desktop.mjs` starts the server if needed and opens the dashboard in its own window. Add `--shortcut` (Windows) for a Desktop icon. Chrome and Edge can also install it from the address bar.
+- **Desktop:** `node api/scripts/desktop.mjs` starts the server if needed and opens the app in its own window. Add `--shortcut` (Windows) for a Desktop icon. Chrome and Edge can also install it from the address bar.
 - **Phone:** phones only install a web app over HTTPS. Make a certificate the phone trusts (for example with [mkcert](https://github.com/FiloSottile/mkcert): run `mkcert -install`, then `mkcert <computer address>`, and add mkcert's root certificate to the phone), then start with `TLS_CERT`, `TLS_KEY` and `ADMIN_TOKEN` set. Open `https://<computer address>:3443` on the phone and choose "Add to Home Screen". The plain `http://localhost:3000` address keeps working for tools on the computer. Windows may ask you to allow Node through the firewall.
 
 ### Coding agents
 
 | What | How it works |
 |---|---|
-| Agent test | Routes page, "Test for agents" (also 5 untested models an hour, `AGENT_CHECK_MINUTES=0` turns it off). One request of about 12,000 tokens per model: a tool call with history must come back right. Requests with tools use passed models first and failed ones only if nothing else is left |
+| Agent test | Run automatically ( 5 untested models an hour, `AGENT_CHECK_MINUTES=0` turns it off). One request of about 12,000 tokens per model: a tool call with history must come back right. Requests with tools use passed models first and failed ones only if nothing else is left |
 | Waiting | If every model is resting and one is back within 20 s (`MAX_WAIT_SECONDS`), the request waits instead of failing |
-| Route warning | Routes and Dashboard say when a route cannot serve a 40,000-token request with tools |
+| Large requests | Models that cannot serve a 40,000-token request with tools are tried last |
 | Failed requests | The log detail explains the error and offers to clear the rest or switch the model off |
 | Tool lists | Very long tool descriptions are shortened (switch in Settings); names and parameters are untouched |
 | Free limits | Published account limits are filled in for new free OpenRouter and Cohere accounts |
@@ -168,17 +164,17 @@ Build both (`npm run build` in `api/` and `ui/`), then:
 
 | What | How it works |
 |---|---|
-| Sessions | Activity → Sessions groups the last 7 days into conversations (by a hash of the first message; no words are stored) with a timeline of every call |
-| Quota forecast | Activity → Token usage says when a daily limit you set would be reached at the last hour's pace |
+| Sessions | Analytics → Sessions groups the last 7 days into conversations (by a hash of the first message; no words are stored) with a timeline of every call |
+| Quota forecast | Analytics → Usage says when a daily limit you set would be reached at the last hour's pace |
 | Replay | Settings → "Keep failed requests" (off by default): the newest 20 are stored encrypted for a day and can be sent again from the log detail |
 
 ### Response cache
 
-An identical request with `temperature: 0` (or an identical embeddings request) sent again with the same key within 10 minutes is answered from memory, shown in Logs as "from cache" with an `x-ai-routes-cache: hit` header. Send `Cache-Control: no-cache` to skip it, or switch it off in Settings.
+An identical request with `temperature: 0` (or an identical embeddings request) sent again with the same key within 10 minutes is answered from memory, shown in Analytics → Requests as "from cache" with an `x-ai-routes-cache: hit` header. Send `Cache-Control: no-cache` to skip it, or switch it off in Settings.
 
 ### MCP server
 
-`POST /mcp` lets an AI assistant read routes, resting models, recent requests and usage with a gateway key (its own requests only). With `ADMIN_TOKEN` it can also switch routes and add or remove their models. The Connect page has the setup.
+`POST /mcp` lets an AI assistant read your models, resting models, recent requests and usage with a gateway key (its own requests only). With `ADMIN_TOKEN` it can also switch routes and add or remove their models. The Connect page has the setup.
 
 ### Fallback and cooldowns
 
@@ -203,9 +199,9 @@ OpenAI-compatible, authenticated with a gateway key:
 | Endpoint | Notes |
 |---|---|
 | `POST /v1/chat/completions` | Streaming and non-streaming, tools, images (for Anthropic: translated) |
-| `GET /v1/models` | Route aliases plus `Provider/model` for every enabled provider |
+| `GET /v1/models` | `auto` plus `Provider/model` for every enabled provider |
 
-Admin API (used by the UI) lives under `/api/*`: providers, accounts, routes, keys, logs, stats, playground, settings, users. It needs a session from `POST /api/auth/login` (the UI does this), or `Authorization: Bearer $ADMIN_TOKEN` for scripts.
+Admin API (used by the UI) lives under `/api/*`: providers, accounts, models ranking, keys, logs, stats, playground, settings, users. It needs a session from `POST /api/auth/login` (the UI does this), or `Authorization: Bearer $ADMIN_TOKEN` for scripts.
 
 ## Configuration
 
@@ -249,7 +245,7 @@ ai-routes/
     drizzle/                SQL migrations (npm run db:generate after schema changes)
     tests/                  Vitest suites
   ui/                       React admin UI
-    src/pages/              dashboard, providers, routes, connect, logs, playground, profile, settings
+    src/pages/              models, playground, keys, agents, analytics, settings
     src/components/ui/      shadcn components (the only place raw form elements may appear)
   Dockerfile
 ```
@@ -276,8 +272,8 @@ Existing databases created before migrations existed are adopted automatically o
 - **`Refusing to listen on 0.0.0.0 without ADMIN_TOKEN`**: set `ADMIN_TOKEN`, or keep `HOST=127.0.0.1`.
 - **Mobile / tablet**: the UI is responsive; secondary table columns are hidden on narrow screens.
 - **Forgot the admin password**: stop the server and start it once with `AUTH_DISABLED=1`, then change it under Profile → Security (or delete the `users` row and set up again).
-- **All accounts "cooling down"**: Providers page → *Clear cooldown* on the account, or wait for the cooldown to end.
-- **`No models found` in Playground**: add an account for a provider (the model list comes from the provider's `/models`), or create a route.
+- **All accounts "cooling down"**: Keys → the key's page → *Clear cooldown*, or wait for the cooldown to end.
+- **`No models found` in Playground**: add a key for a provider under Keys (the model list comes from the provider's `/models`).
 
 ## No-auth providers and logos
 
@@ -288,15 +284,11 @@ Existing databases created before migrations existed are adopted automatically o
 
 `POST /v1/completions` (and `/v1/fim/completions`) serve editor autocomplete. Send `prompt`, optionally `suffix`; common fill-in-the-middle markers inside the prompt are understood too. The request goes to a chat model and the reply is trimmed to the bare text, so any route works; `auto` means the `fast` route here. The answer arrives in one piece, even when streaming.
 
-## Suggest routes
-
-Routes → **Suggest routes** picks the models you have switched on (not failing, within each account's free/paid setting) and proposes routes for use cases such as coding, reasoning, chat, fast, vision, long context, or your own (a name plus a sentence). With **Ask an AI**, the strongest tested model on your accounts ranks them; only model names are sent to it. **Names and sizes only** needs no AI call, and is also the fallback if the AI fails. You review and edit the result before anything is created; existing aliases are skipped unless you choose to replace them.
-
 ## Playground
 
-Two tabs: **Chat**, and **Compare models** (one prompt to several models side by side).
+One chat with a model picker (`auto` first), a settings button and a **New chat** button.
 
-A ChatGPT-style chat through your gateway: searchable model/route picker, streaming markdown with copyable code blocks, regenerate, stop, up to 5 image attachments (button, paste or drag-and-drop; images are downscaled in the browser), and a chat history kept in your browser (images are not saved). Image input needs a vision-capable model.
+A ChatGPT-style chat through your gateway: searchable model picker, streaming markdown with copyable code blocks, regenerate, stop, up to 5 image attachments (button, paste or drag-and-drop; images are downscaled in the browser), and a chat history kept in your browser (images are not saved). Image input needs a vision-capable model.
 
 ## More providers
 
@@ -306,37 +298,21 @@ Code blocks in the Playground are syntax-highlighted (highlight.js, loaded on de
 
 Every catalog provider has a description, a website link and (when it needs a key) a "Get key" link to its key page. The text lives in `api/src/providers/preset-info.ts`. Account and dashboard lists show provider logos.
 
-Provider choosers (new account, route targets) show logos and have a search box.
-
-### Quality levels in Suggest routes
-
-Besides the plain route (`best`), Suggest routes can create `best:high`, `best:medium` and `best:low` for every use case. High holds the strongest models, low the small, fast and cheap ones. In AI mode the judge is asked for each level separately; in names-and-sizes mode the whole ranking is split into thirds. The judge picker is searchable and shows provider logos.
-
-## Provider page workflow
-
-The **Providers** page has two tabs: **Connected** (your accounts, with test, edit, delete and **Sync & check models**) and **Add a provider** (the catalog). Click a connected provider to open its page at `/providers/<id>`: description and links, keys, and the account's models with per-model switches, testing, sync, auto-sync and auto-check.
-
-The catalog has tabs (All, Popular, Latest, No auth, Free tier) and an "Offers" filter (Text, Reasoning, Vision, Images, Video). The offers are a guide to what each provider typically has; the gateway itself routes chat/text requests only. Catalog metadata lives in `api/src/providers/preset-info.ts`.
-
-## Models page and model kinds
-
-**Models** (sidebar) lists every model the gateway can serve right now across all providers: provider and account on, model switched on and available, inside the account's free/paid setting, and not failing its last test. Filter by status (tested OK / not tested), free or paid, kind and provider, search, copy the `Provider/model` name, or switch a model off. The data comes from `GET /api/models/working`.
-
-Model lists show a kind per model (text, reasoning, vision, code, image, video, audio, embedding, safety), with filter chips. Providers rarely publish capabilities, so kinds are guessed from the model name (`ui/src/lib/model-kinds.ts`).
+Provider choosers (Add key) show logos and have a search box.
 
 ## Keys, spend and limits
 
-- **Gateway keys** (Connect → Your keys) can carry limits: requests per minute, tokens per day, a daily budget in USD, a list of allowed models (`best`, `Groq/*`, ...), and an expiry date. Each key shows its own 24-hour requests, tokens and estimated cost. A key over a limit gets HTTP 429 (or 403 for a model it may not use).
+- **Gateway keys** (Keys → Gateway keys) can carry limits: requests per minute, tokens per day, a daily budget in USD, a list of allowed models (`best`, `Groq/*`, ...), and an expiry date. Each key shows its own 24-hour requests, tokens and estimated cost. A key over a limit gets HTTP 429 (or 403 for a model it may not use).
 - **Cost tracking:** prices per 1M tokens are read from the provider's model list when it publishes them (OpenRouter-style pricing, OpenCode Zen) and can be set by hand with the `$` button on a model. Every answer is logged with an estimated cost; models with no known price are left out of the totals. Free models cost $0.
 - **Account budgets and limits:** each account can have a monthly budget plus requests per minute/day. The gateway stops using an account that reached its budget and falls back to the others. The Dashboard shows spend and raises "Needs attention" alerts (budget used up, key rejected by the provider, account cooling down, key near its limit or expiring).
 - **Provider quota:** `x-ratelimit-*` headers the provider sends are remembered per account and shown ("provider says 7 of 10 requests left"). When a provider reports nothing left until a reset time, that account rests until then.
-- **Images:** a request that contains an image is sent to vision-capable models first when you call a route.
-- **Connect** (sidebar) has copy-ready setup for Cursor, Cline, Continue, Open WebUI, Aider, LangChain, Python, Node and curl.
+- **Images:** a request that contains an image is sent to vision-capable models first when you call `auto`.
+- **Agents** has copy-ready setup for Cursor, Cline, Continue, Open WebUI, Aider, LangChain, Python, Node and curl.
 - **Local models:** presets for Ollama, LM Studio, llama.cpp, vLLM, LocalAI and Jan (free, no key). In Docker, use `host.docker.internal` instead of `localhost`.
 
 ## Backups
 
-Settings has Download backup / Restore from file for providers, accounts, models, routes and gateway keys (not logs). A copy is also saved once a day to `BACKUP_DIR` (default `data/backups` under the data folder, newest `BACKUP_KEEP=7` kept; `0` turns it off). API keys stay encrypted in the file: keep `data/master.key` (or `MASTER_KEY`) with it.
+Settings has Download backup / Restore from file for providers, accounts, models and gateway keys (not logs). A copy is also saved once a day to `BACKUP_DIR` (default `data/backups` under the data folder, newest `BACKUP_KEEP=7` kept; `0` turns it off). API keys stay encrypted in the file: keep `data/master.key` (or `MASTER_KEY`) with it.
 
 ## Docker Compose
 
@@ -359,7 +335,7 @@ All of these use the same gateway key and the same routing, fallback, limits and
 | `POST /v1/images/generations` | Image generation |
 | `POST /v1/audio/speech` | Text to speech |
 | `POST /v1/audio/transcriptions`, `/v1/audio/translations` | Speech to text (multipart upload) |
-| `GET /v1/models` | Routes and models |
+| `GET /v1/models` | `auto` and models |
 
 Embeddings, images and audio need a provider that offers them (OpenAI, many OpenAI-compatible hosts, local runners). Anthropic's own API has none of these, so those requests skip it.
 

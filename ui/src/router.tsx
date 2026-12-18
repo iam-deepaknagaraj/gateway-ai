@@ -2,16 +2,12 @@ import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/
 import { Layout } from "@/components/layout"
 import { AnalyticsPage } from "@/pages/analytics"
 import { ModelsPage } from "@/pages/models"
-import { ProviderDetailPage } from "@/pages/provider-detail"
 import { AccountDetailPage } from "@/pages/account-detail"
-import { OpenRouterCallbackPage } from "@/pages/oauth-openrouter"
 
 import { AgentsPage } from "@/pages/agents"
 import { KeysPage } from "@/pages/keys"
 import { PlaygroundPage } from "@/pages/playground"
-import { SetupPage } from "@/pages/setup"
 import { SettingsPage } from "@/pages/settings"
-import { ProfilePage } from "@/pages/profile"
 
 const root = createRootRoute({ component: Layout })
 const page = (path: string, component: () => React.JSX.Element) => createRoute({ getParentRoute: () => root, path, component })
@@ -31,13 +27,9 @@ const routeTree = root.addChildren([
   page("/analytics", AnalyticsPage),
   page("/keys", KeysPage),
   page("/models", ModelsPage),
-  page("/providers/$id", ProviderDetailPage),
   page("/accounts/$id", AccountDetailPage),
-  page("/oauth/openrouter", OpenRouterCallbackPage),
   page("/agents", AgentsPage),
   page("/playground", PlaygroundPage),
-  page("/setup", SetupPage),
-  page("/profile", ProfilePage),
   page("/settings", SettingsPage),
 ])
 

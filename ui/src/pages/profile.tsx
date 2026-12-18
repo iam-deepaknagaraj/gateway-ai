@@ -5,9 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { toast } from "sonner"
 import { CalendarDays, Laptop, LogOut, Save, ShieldCheck, Smartphone } from "lucide-react"
-import { PageHeader } from "@/components/common"
 import { TextField } from "@/components/form-fields"
-import { HashTabs } from "@/components/hash-tabs"
 import { LanguagePicker } from "@/components/language-picker"
 import { GatewayLoader } from "@/components/loader"
 import { Stagger } from "@/components/motion"
@@ -177,24 +175,29 @@ function Preferences() {
   )
 }
 
-export function ProfilePage() {
+function useAccount() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/auth/me") })
-  if (!me.data) return <GatewayLoader />
   // no account behind the request: signed in with ADMIN_TOKEN, or sign-in is switched off
-  const account = !!getToken() && me.data.id > 0
-  const name = me.data.displayName || me.data.username
+  const account = !!me.data && !!getToken() && me.data.id > 0
+  return { me: me.data, account }
+}
+
+/** Who you are, and how the app looks for you. */
+export function AccountPanel() {
+  const { me, account } = useAccount()
+  if (!me) return <GatewayLoader />
+  const name = me.displayName || me.username
   return (
     <>
-      <PageHeader title="Profile" description="Your account, how it is protected, and how the app looks for you." />
       <Card className="mb-4">
         <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-1 basis-60 items-center gap-4">
             <UserAvatar name={name} className="size-16 text-xl ring-4" />
             <div className="min-w-0">
               <div className="truncate text-xl font-semibold">{name}</div>
-              <div className="truncate text-sm text-muted-foreground">@{me.data.username}</div>
+              <div className="truncate text-sm text-muted-foreground">@{me.username}</div>
               <Badge variant="secondary" className="mt-1.5">
-                {me.data.role === "viewer" ? "Viewer: read-only" : "Administrator"}
+                {me.role === "viewer" ? "Viewer: read-only" : "Administrator"}
               </Badge>
             </div>
           </div>
@@ -206,40 +209,41 @@ export function ProfilePage() {
                   <ShieldCheck aria-hidden className="size-3.5" />
                   <span>Two-factor</span>
                 </dt>
-                <dd className={me.data.totpEnabled ? "mt-0.5 text-sm font-medium text-emerald-700 dark:text-emerald-400" : "mt-0.5 text-sm font-medium text-amber-700 dark:text-amber-400"}>{me.data.totpEnabled ? "On" : "Off"}</dd>
+                <dd className={me.totpEnabled ? "mt-0.5 text-sm font-medium text-emerald-700 dark:text-emerald-400" : "mt-0.5 text-sm font-medium text-amber-700 dark:text-amber-400"}>{me.totpEnabled ? "On" : "Off"}</dd>
               </div>
               <div className="rounded-xl border bg-background/50 px-4 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <CalendarDays aria-hidden className="size-3.5" />
                   <span>Member since</span>
                 </dt>
-                <dd className="mt-0.5 text-sm font-medium">{me.data.createdAt ? new Date(me.data.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "-"}</dd>
+                <dd className="mt-0.5 text-sm font-medium">{me.createdAt ? new Date(me.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "-"}</dd>
               </div>
             </dl>
           )}
         </CardContent>
       </Card>
       {account ? (
-        <HashTabs
-          tabs={[
-            { id: "details", label: "Details", content: <Details me={me.data} /> },
-            {
-              id: "security",
-              label: "Security",
-              content: (
-                <Stagger each className="grid gap-4">
-                  <TwoFactorCard />
-                  <ChangePassword />
-                  <Sessions />
-                </Stagger>
-              ),
-            },
-            { id: "preferences", label: "Preferences", content: <Preferences /> },
-          ]}
-        />
+        <Stagger each className="grid gap-4">
+          <Details me={me} />
+          <Preferences />
+        </Stagger>
       ) : (
         <Preferences />
       )}
     </>
+  )
+}
+
+/** Two-factor sign-in, password and where you are signed in. */
+export function SecurityPanel() {
+  const { me, account } = useAccount()
+  if (!me) return <GatewayLoader />
+  if (!account) return <p className="text-sm text-muted-foreground">You are not signed in with an account, so there is nothing to secure here.</p>
+  return (
+    <Stagger each className="grid gap-4">
+      <TwoFactorCard />
+      <ChangePassword />
+      <Sessions />
+    </Stagger>
   )
 }

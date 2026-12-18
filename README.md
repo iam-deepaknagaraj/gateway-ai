@@ -31,13 +31,13 @@ and moves to another model by itself when one is busy.
 |---|---|
 | Every tool needs its own provider address and key | One address and one key for every tool |
 | A rate limit stops your coding agent mid-task | The next model takes over, and is told where the conversation stands |
-| Free tiers go unused because switching is work | Routes try free models first and fall back to paid ones |
+| Free tiers go unused because switching is work | One ranked list tries your best working models first and falls back down the list |
 | You find out what you spent afterwards | Requests, tokens and estimated cost on one page, with limits per key |
 | Keys sit in several config files | Provider keys are stored once, encrypted on your computer |
 
 ## How it works
 
-![How it works: your editor, app or script sends one gateway key to the Gateway, which picks a route (coding, fast, reasoning ...). A route tries free tiers, subscriptions, paid API keys and local models, moving from free tiers to subscriptions to paid keys when one is busy or failing.](https://raw.githubusercontent.com/iam-deepaknagaraj/gateway-ai/main/docs/images/how-it-works.png)
+![How it works: your editor, app or script sends one gateway key to the Gateway, which picks the best working model (`auto`). It tries free tiers, subscriptions, paid API keys and local models, moving from free tiers to subscriptions to paid keys when one is busy or failing.](https://raw.githubusercontent.com/iam-deepaknagaraj/gateway-ai/main/docs/images/how-it-works.png)
 
 ## Quick start
 
@@ -114,14 +114,13 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 
 | Feature | What it does |
 |---|---|
-| Routes | One name such as `coding` or `fast` standing for an ordered list of models |
-| Automatic routes | Built from the models that passed a test, and kept up to date |
+| One ranked list | Every model that passed its test, scored for intelligence, speed and reliability. Send the model name `auto` to use it from the top |
 | Free-tier limits | what providers publish per model, each linked to its source; an opt-in "Update catalog" button fetches a newer list |
-| 8 strategies | priority, round-robin, least-used, free-first, fastest, cheapest, adaptive, quota |
+| 5 strategies | Balanced, smartest, fastest, most reliable, or manual order |
 | Automatic fallback | Rate limits, errors and slow replies move the request to the next model |
 | Sticky conversations | A conversation stays with the model that answered it |
-| Merged answers | `merge/<route>` (also `fusion/<route>`) combines the drafts of up to three models |
-| MCP server | `/mcp`: routes, resting models, requests, usage and free models for assistants; admins can also re-route and edit routes |
+| Merged answers | `merge/auto` (also `fusion/auto`) combines the drafts of up to three models |
+| MCP server | `/mcp`: models, resting models, requests, usage and free models for assistants |
 
 ### Providers and tools
 
@@ -132,7 +131,7 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 | API styles | OpenAI (chat, responses, embeddings, images, audio), Anthropic Messages, Gemini, Ollama |
 | Editor setup | Copy-ready settings for Cursor, Cline, Continue, Zed, Copilot Chat and more |
 | Tab completion | `/v1/completions` for editor autocomplete |
-| MCP server | An AI assistant can read routes, usage and recent requests |
+| MCP server | An AI assistant can read models, usage and recent requests |
 
 ### Control and safety
 

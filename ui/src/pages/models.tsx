@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { KeyRound, Search } from "lucide-react"
 import { useState } from "react"
 import { copy, EmptyState, PageHeader } from "@/components/common"
+import { GetStarted } from "@/components/get-started"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
@@ -85,6 +86,7 @@ export function ModelsPage() {
   return (
     <>
       <PageHeader title="Models" description="Everything your keys can run, best first. Send the model name auto and the gateway uses this list from the top, moving down when one is busy or fails." />
+      <GetStarted ready={on} />
       {data && data.models.length === 0 ? (
         <EmptyState title="No models yet" hint="Add a key and the models it unlocks appear here, ranked.">
           <Link to="/keys" className={buttonVariants()}>

@@ -221,34 +221,6 @@ admin.post(
   },
 );
 
-// "Sign in with OpenRouter": the browser sends the one-time code (PKCE) back here, the server swaps it for a normal API key,
-// checks it, and saves the account. The key never reaches the browser.
-admin.post(
-  "/oauth/openrouter/connect",
-  zValidator("json", z.object({ providerId: z.number().int(), code: z.string().min(1), verifier: z.string().min(16), label: z.string().min(1).optional() })),
-  async (c) => {
-    const { providerId, code, verifier, label } = c.req.valid("json");
-    const [prov] = await db.select().from(providers).where(eq(providers.id, providerId));
-    if (!prov || !authOptionsFor(prov).some((o) => o.oauth === "openrouter")) return c.json({ error: "This provider does not support signing in with OpenRouter" }, 400);
-    const base = process.env.OPENROUTER_API_BASE || "https://openrouter.ai/api/v1"; // overridable so tests never call the real service
-    let key = "";
-    try {
-      const r = await fetch(`${base}/auth/keys`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }), signal: AbortSignal.timeout(15_000) });
-      const j = (await r.json().catch(() => ({}))) as { key?: string; error?: { message?: string } | string };
-      if (!r.ok || !j.key) return c.json({ error: `OpenRouter did not accept the sign-in (${r.status}${typeof j.error === "string" ? `: ${j.error}` : j.error?.message ? `: ${j.error.message}` : ""}). Try again.` }, 400);
-      key = j.key;
-    } catch (e) {
-      return c.json({ error: `Could not reach OpenRouter: ${e instanceof Error ? e.message : e}` }, 502);
-    }
-    const t = await probe(prov, key, "bearer");
-    if (!t.ok) return c.json({ error: `Signed in, but the key did not work: ${t.message}` }, 400);
-    const [row] = await db.insert(accounts).values({ providerId, label: label ?? `${prov.name} (signed in)`, authMethod: "bearer", encryptedCredential: encrypt(key), planKind: "free" }).returning();
-    await syncAccountModels(row.id).catch(() => {});
-    kickAutoRoutes(row.id);
-    return c.json(strip(row), 201);
-  },
-);
-
 async function accountWithProvider(id: number) {
   const [acc] = await db.select().from(accounts).where(eq(accounts.id, id));
   if (!acc) return null;

@@ -136,20 +136,3 @@ describe("older clients that send only a key", () => {
   });
 });
 
-describe("Sign in with OpenRouter", () => {
-  it("swaps the one-time code for a key, checks it and saves the account", async () => {
-    process.env.OPENROUTER_API_BASE = `${base}/or/api/v1`;
-    const p = await provider({ preset: "openrouter", baseUrl: `${base}/or/api/v1` });
-    const bad = await app.request("/api/oauth/openrouter/connect", j({ providerId: p.id, code: "bad", verifier: "v".repeat(43) }));
-    expect(bad.status).toBe(400);
-    const ok = await app.request("/api/oauth/openrouter/connect", j({ providerId: p.id, code: "good", verifier: "v".repeat(43) }));
-    expect(ok.status).toBe(201);
-    const acc = await ok.json();
-    expect(acc).toMatchObject({ authMethod: "bearer", label: "OpenRouter (signed in)" });
-    expect(JSON.stringify(acc)).not.toContain("sk-or-minted"); // never echoed back
-    expect(oauthBody).toMatchObject({ code: "good", code_verifier: "v".repeat(43), code_challenge_method: "S256" });
-    expect(seen.or).toMatchObject({ authorization: "Bearer sk-or-minted" });
-    const other = await provider({ name: "Plain", baseUrl: `${base}/bearer/v1` });
-    expect((await app.request("/api/oauth/openrouter/connect", j({ providerId: other.id, code: "x", verifier: "v".repeat(43) }))).status).toBe(400);
-  });
-});

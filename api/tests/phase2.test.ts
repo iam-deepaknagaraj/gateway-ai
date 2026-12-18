@@ -156,14 +156,12 @@ describe("account budget and provider quota", () => {
     rateRemaining = "7";
   });
 
-  it("stops using an account over its monthly budget and raises alerts", async () => {
+  it("stops using an account over its monthly budget and reports it", async () => {
     const k = await makeKey();
     await api(`/api/accounts/${accountId}`, J("PATCH", { monthlyBudgetUsd: 0.001 })); // already spent more than this on "pricey"
     const res = await chatWith(k.key, { model: "Mock/freebie" });
     expect(res.status).toBe(429);
     expect((await res.json()).error.message).toMatch(/monthly budget/);
-    const alerts = await (await api("/api/alerts")).json();
-    expect(alerts.some((a: { kind: string; level: string }) => a.kind === "budget" && a.level === "error")).toBe(true);
     await api(`/api/accounts/${accountId}`, J("PATCH", { monthlyBudgetUsd: null }));
     expect((await chatWith(k.key, { model: "Mock/freebie" })).status).toBe(200);
   });

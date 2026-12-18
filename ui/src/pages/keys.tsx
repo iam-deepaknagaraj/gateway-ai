@@ -1,4 +1,5 @@
 import { useMutation } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { ChevronDown, KeyRound, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { AddKeyDialog } from "@/components/add-key-dialog"
@@ -69,7 +70,9 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
         <ul className="divide-y border-t">
           {keys.map((k) => (
             <li key={k.id} className="flex items-center gap-3 px-3 py-2 pl-15 text-sm">
-              <span className="min-w-0 flex-1 truncate">{k.label}</span>
+              <Link to="/accounts/$id" params={{ id: String(k.id) }} className="min-w-0 flex-1 truncate underline-offset-4 hover:underline" title="Choose models, limits and prices for this key">
+                {k.label}
+              </Link>
               <span className={cn("text-xs", isHealthy(k) ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>{!k.enabled ? "Off" : isHealthy(k) ? "Healthy" : "Resting"}</span>
               <Switch size="sm" checked={k.enabled} onCheckedChange={(v) => setKey.mutate({ id: k.id, enabled: v })} aria-label={`${k.label} on or off`} />
               <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${k.label}`} onClick={() => setDel({ kind: "key", id: k.id, name: k.label })}>

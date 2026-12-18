@@ -12,10 +12,10 @@ const within = (path: string, base: string) => path === base || (base !== "/" &&
 export const TOP_NAV = [
   { to: "/models", label: "Models", also: [] },
   { to: "/playground", label: "Playground", also: [] },
-  { to: "/keys", label: "Keys", also: ["/accounts", "/providers"] },
-  { to: "/agents", label: "Agents", also: ["/setup"] },
+  { to: "/keys", label: "Keys", also: ["/accounts"] },
+  { to: "/agents", label: "Agents", also: [] },
   { to: "/analytics", label: "Analytics", also: [] },
-  { to: "/settings", label: "Settings", also: ["/profile"] },
+  { to: "/settings", label: "Settings", also: [] },
 ] as const
 
 /** Which top-bar item owns this page. Where two items could claim a page, the earlier one in the list wins its own `to`. */
