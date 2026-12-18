@@ -229,4 +229,7 @@ const BASE_PRESETS: Preset[] = [
   key({ id: "asi1", name: "ASI:One", baseUrl: "https://api.asi1.ai/v1", category: "frontier", note: "Fetch.ai's ASI:One models" }),
 ];
 
+/** The Add key list is kept short on purpose: the free-tier providers worth using. Others still resolve by id, and anything else can be added as a custom provider. */
+export const OFFERED = new Set(["openrouter", "groq", "gemini", "nvidia", "cloudflare-workers", "cohere", "cerebras", "sambanova", "mistral", "github", "huggingface", "zhipu"]);
+
 export const PRESETS: Preset[] = BASE_PRESETS.map((p) => ({ ...p, ...PRESET_INFO[p.id], ...presetMeta(p.id) }));

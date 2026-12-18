@@ -2,7 +2,7 @@ import "./env.js"; // must be first
 import { existsSync, rmSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { closeDb } from "./db/client.js";
-import { fixKeylessProviders, pruneLogs, restoreNonChatModels } from "./db/maintenance.js";
+import { fixKeylessProviders, removeKeylessProviders, pruneLogs, restoreNonChatModels } from "./db/maintenance.js";
 import { migrateDb } from "./db/migrate.js";
 import { writeDailyBackup } from "./lib/backup.js";
 import { syncAllAutoAccounts } from "./gateway/model-sync.js";
@@ -37,6 +37,8 @@ if (weakToken) {
 await migrateDb();
 await loadCatalog().catch(() => undefined);
 await fixKeylessProviders();
+const removed = await removeKeylessProviders();
+if (removed) console.log(`removed ${removed} provider(s) that needed no key or had no key left`);
 await restoreNonChatModels();
 
 // `--ui` (npm run dev) compiles the interface live on this same port. Only on this computer: it serves source files.

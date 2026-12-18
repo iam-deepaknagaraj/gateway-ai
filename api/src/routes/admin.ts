@@ -13,7 +13,7 @@ import { accounts, gatewayKeys, providers, usageLogs, accountModels, modelLimits
 import { decrypt, encrypt, newGatewayKey, sha256 } from "../lib/crypto.js";
 import { usageFor } from "../gateway/router.js";
 import { VERSION } from "../lib/version.js";
-import { PRESETS } from "../providers/presets.js";
+import { OFFERED, PRESETS } from "../providers/presets.js";
 import { ADAPTER_TYPES, getAdapter } from "../providers/registry.js";
 import { AUTH_METHODS, UpstreamError } from "../providers/types.js";
 import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.js";
@@ -58,7 +58,7 @@ const strip = <T extends { encryptedCredential?: unknown }>({ encryptedCredentia
 
 /* ───────── providers ───────── */
 
-admin.get("/provider-presets", (c) => c.json(PRESETS.map((p) => ({ ...p, auth: authOptionsForPreset(p) }))));
+admin.get("/provider-presets", (c) => c.json(PRESETS.filter((p) => OFFERED.has(p.id)).map((p) => ({ ...p, auth: authOptionsForPreset(p) }))));
 admin.get("/providers", async (c) => {
   const rows = await db.select().from(providers).orderBy(providers.id);
   return c.json(rows.map((p) => ({ ...p, requiresKey: getAdapter(p.type).requiresKey, auth: authOptionsFor(p) })));
@@ -204,7 +204,14 @@ admin.patch(
   },
 );
 admin.delete("/accounts/:id", async (c) => {
-  await db.delete(accounts).where(eq(accounts.id, idParam(c)));
+  const id = idParam(c);
+  const [acc] = await db.select({ providerId: accounts.providerId }).from(accounts).where(eq(accounts.id, id));
+  await db.delete(accounts).where(eq(accounts.id, id));
+  // a provider with no key left has nothing to show: remove it too (adding a key brings it back)
+  if (acc) {
+    const [left] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.providerId, acc.providerId)).limit(1);
+    if (!left) await db.delete(providers).where(eq(providers.id, acc.providerId));
+  }
   return c.body(null, 204);
 });
 // Test credentials BEFORE saving them (the "Add account" page requires this to pass). Nothing is stored.

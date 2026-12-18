@@ -56,15 +56,11 @@ describe("sign-in options", () => {
   it("every preset offers at least one option, keyless ones offer no-sign-in plus an optional key", async () => {
     const presets = await (await app.request("/api/provider-presets")).json();
     for (const p of presets) expect(p.auth.length).toBeGreaterThan(0);
-    const kilo = presets.find((p: { id: string }) => p.id === "kilo");
-    expect(kilo.auth.map((o: { method: string }) => o.method)).toEqual(["none", "bearer"]);
-    expect(kilo.auth[1].optional).toBe(true);
+    expect(presets.some((p: { requiresKey: boolean }) => !p.requiresKey)).toBe(false); // only providers that need a key are offered
     const groq = presets.find((p: { id: string }) => p.id === "groq");
     expect(groq.auth).toHaveLength(1);
     const or = presets.find((p: { id: string }) => p.id === "openrouter");
     expect(or.auth.map((o: { id: string }) => o.id)).toEqual(["key", "oauth"]);
-    const an = presets.find((p: { id: string }) => p.id === "anthropic");
-    expect(an.auth.map((o: { method: string }) => o.method)).toEqual(["x-api-key", "bearer"]);
   });
 
   it("a custom provider offers every way of sending a credential", async () => {

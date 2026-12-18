@@ -1,6 +1,7 @@
 import { and, eq, like, lt, sql, inArray } from "drizzle-orm";
 import { db } from "./client.js";
-import { providers, usageLogs, accountModels } from "./schema.js";
+import { accounts, providers, usageLogs, accountModels } from "./schema.js";
+import { getAdapter } from "../providers/registry.js";
 import { chats } from "../gateway/chat-capable.js";
 
 /** Delete usage logs older than `days`. Returns how many rows were removed. */
@@ -16,6 +17,18 @@ export async function pruneLogs(days: number): Promise<number> {
 /** Providers added before "keyless" stopped sending a dummy token: LLM7 still wants it. */
 export async function fixKeylessProviders() {
   await db.update(providers).set({ type: "keyless-token" }).where(and(eq(providers.type, "keyless"), like(providers.baseUrl, "%llm7.io%")));
+}
+
+/**
+ * Providers that need no key (and so were added without the user doing anything) and providers left with no key at all
+ * are removed. Providers with a real key are never touched.
+ */
+export async function removeKeylessProviders() {
+  const [rows, accs] = await Promise.all([db.select().from(providers), db.select({ providerId: accounts.providerId }).from(accounts)]);
+  const used = new Set(accs.map((a) => a.providerId));
+  const gone = rows.filter((p) => !getAdapter(p.type).requiresKey || !used.has(p.id)).map((p) => p.id);
+  if (gone.length) await db.delete(providers).where(inArray(providers.id, gone));
+  return gone.length;
 }
 
 /** Earlier checks switched off embedding, reranking and speech models for not answering chat. Switch them back on. */

@@ -104,7 +104,7 @@ afterAll(() => upstream.close());
 describe("presets", () => {
   it("lists presets and creates a provider from one", async () => {
     const presets = await (await app.request("/api/provider-presets")).json();
-    expect(presets.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(["groq", "openrouter", "cerebras", "gemini", "anthropic", "llm7", "mistral"]));
+    expect(presets.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(["groq", "openrouter", "cerebras", "gemini", "mistral"]));
     const p = await (await app.request("/api/providers", j({ preset: "groq" }))).json();
     expect(p).toMatchObject({ name: "Groq", baseUrl: "https://api.groq.com/openai/v1", type: "openai-compat" });
   });
