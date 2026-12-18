@@ -2,7 +2,6 @@ import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/
 import { Layout } from "@/components/layout"
 import { DashboardPage } from "@/pages/dashboard"
 import { ModelsPage } from "@/pages/models"
-import { ProvidersPage } from "@/pages/providers"
 import { ProviderDetailPage } from "@/pages/provider-detail"
 import { AccountDetailPage } from "@/pages/account-detail"
 import { RoutesPage } from "@/pages/routes"
@@ -22,7 +21,7 @@ const root = createRootRoute({ component: Layout })
 const page = (path: string, component: () => React.JSX.Element) => createRoute({ getParentRoute: () => root, path, component })
 
 // Old addresses of pages that are now part of another one
-const moved = (path: string, to = "/providers", hash = "") =>
+const moved = (path: string, to = "/keys", hash = "") =>
   createRoute({
     getParentRoute: () => root,
     path,
@@ -35,7 +34,7 @@ const routeTree = root.addChildren([
   page("/", DashboardPage),
   moved("/my-providers"),
   page("/keys", KeysPage),
-  page("/providers", ProvidersPage),
+  moved("/providers"),
   page("/models", ModelsPage),
   page("/providers/$id", ProviderDetailPage),
   moved("/accounts"),
