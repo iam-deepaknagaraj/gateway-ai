@@ -66,7 +66,7 @@ v1.get("/models", async (c) => {
   const data =
     !allowed?.length && routeNames.length && c.req.query("all") !== "1"
       ? routeNames.map((id) => ({ id, object: "model" as const, owned_by: "ai-routes" }))
-      : (await collectModels()).filter((m) => modelAllowedForKey(allowed, m.id));
+      : (await collectModels(allowed)).filter((m) => modelAllowedForKey(allowed, m.id));
   if (!c.req.header("anthropic-version")) return c.json({ object: "list", data });
   // Claude apps only list models whose name looks like Claude's, so give each a "claude-" name.
   const named = data.map((m) => ({ type: "model", id: `claude-${m.id}`, display_name: m.id, created_at: "2026-01-01T00:00:00Z" }));
@@ -85,8 +85,21 @@ async function realName(model: string) {
 /** "auto" is offered wherever routes are, unless you made a route of that name yourself. */
 const withAuto = (names: string[]) => (names.length && !names.some((n) => n.toLowerCase() === AUTO) ? [AUTO, ...names] : names);
 
-export async function collectModels() {
-  const provs = await db.select().from(providers).where(eq(providers.enabled, true));
+/**
+ * Could this key be allowed any model of provider `name`? A key limited to route names (coding, best...) never is, so
+ * listing its models must not ask every provider for its catalogue (a slow call per provider, on every request).
+ */
+export function keyMayUseProvider(allowed: string[] | null | undefined, name: string): boolean {
+  if (!allowed?.length) return true;
+  const prefix = `${name.toLowerCase()}/`;
+  return allowed.some((a) => {
+    const x = a.trim().toLowerCase().replace(/^merge\//, "");
+    return x.endsWith("*") ? prefix.startsWith(x.slice(0, -1)) || x.slice(0, -1).startsWith(prefix) : x.startsWith(prefix);
+  });
+}
+
+export async function collectModels(allowed?: string[] | null) {
+  const provs = (await db.select().from(providers).where(eq(providers.enabled, true))).filter((p) => keyMayUseProvider(allowed, p.name));
   const data: { id: string; object: "model"; owned_by: string }[] = withAuto(await listRouteAliases()).map((id) => ({
     id,
     object: "model",

@@ -230,3 +230,21 @@ describe("a provider deleted while routes were being ranked", () => {
     expect(await models("race")).toEqual(["deepseek-r1"]); // left as it was
   });
 });
+
+describe("listing models for a key limited to routes", () => {
+  it("does not ask the providers for their catalogues", async () => {
+    const { keyMayUseProvider } = await import("../src/routes/v1.js");
+    expect(keyMayUseProvider(["auto", "best", "coding"], "Mock")).toBe(false);
+    expect(keyMayUseProvider(["Mock/llama-70b"], "Mock")).toBe(true);
+    expect(keyMayUseProvider(["Mock/llama-70b"], "Other")).toBe(false);
+    expect(keyMayUseProvider(["*"], "Mock")).toBe(true);
+    expect(keyMayUseProvider(["mo*"], "Mock")).toBe(true);
+    expect(keyMayUseProvider(null, "Mock")).toBe(true);
+    const key = (await (await app.request("/api/keys", j({ name: "routes-only", allowedModels: ["auto", "coding", "chat"] }))).json()).key as string;
+    const t0 = Date.now();
+    const res = await app.request("/v1/models", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01" } });
+    const ids = ((await res.json()).data as { id: string }[]).map((m) => m.id).sort();
+    expect(ids).toEqual(["claude-auto", "claude-coding"]); // only routes that exist, and no provider models
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
