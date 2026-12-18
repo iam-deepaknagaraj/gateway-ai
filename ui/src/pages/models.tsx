@@ -303,6 +303,8 @@ export function ModelsPage() {
         </EmptyState>
       ) : (
         <>
+          <BudgetCard />
+
           <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Routing strategy</h2>
@@ -332,8 +334,6 @@ export function ModelsPage() {
               </Badge>
             </div>
           </section>
-
-          <BudgetCard />
 
           <RouterPressure />
 
