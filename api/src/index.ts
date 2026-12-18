@@ -2,12 +2,13 @@ import "./env.js"; // must be first
 import { existsSync, rmSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { closeDb } from "./db/client.js";
-import { fixKeylessProviders, removeKeylessProviders, pruneLogs, restoreNonChatModels } from "./db/maintenance.js";
+import { fixKeylessProviders, removeKeylessProviders, addKeylessProviders, pruneLogs, restoreNonChatModels } from "./db/maintenance.js";
 import { migrateDb } from "./db/migrate.js";
 import { writeDailyBackup } from "./lib/backup.js";
 import { syncAllAutoAccounts } from "./gateway/model-sync.js";
 import { checkAllAccounts } from "./gateway/model-check.js";
-import { autoRoutesTick } from "./gateway/auto-routes.js";
+import { autoRoutesTick, kickAutoRoutes } from "./gateway/auto-routes.js";
+import { syncAccountModels } from "./gateway/model-sync.js";
 import { loadCatalog } from "./providers/free-limits.js";
 import { checkAgents } from "./gateway/agent-check.js";
 import { app } from "./app.js";
@@ -38,7 +39,16 @@ await migrateDb();
 await loadCatalog().catch(() => undefined);
 await fixKeylessProviders();
 const removed = await removeKeylessProviders();
-if (removed) console.log(`removed ${removed} provider(s) that needed no key or had no key left`);
+if (removed) console.log(`removed ${removed} provider(s) with no key`);
+const added = await addKeylessProviders();
+if (added.length) {
+  console.log(`added ${added.length} providers that need no key`);
+  // fetch their models and test them in the background
+  void (async () => {
+    for (const id of added) await syncAccountModels(id).catch(() => undefined);
+    kickAutoRoutes(added[added.length - 1]!);
+  })();
+}
 await restoreNonChatModels();
 
 // `--ui` (npm run dev) compiles the interface live on this same port. Only on this computer: it serves source files.

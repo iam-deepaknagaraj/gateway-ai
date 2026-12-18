@@ -1,8 +1,9 @@
 import { and, eq, like, lt, sql, inArray } from "drizzle-orm";
 import { db } from "./client.js";
-import { accounts, providers, usageLogs, accountModels } from "./schema.js";
-import { decrypt } from "../lib/crypto.js";
-import { getAdapter } from "../providers/registry.js";
+import { accounts, appSettings, providers, usageLogs, accountModels } from "./schema.js";
+import { PRESETS } from "../providers/presets.js";
+import { knownLimits } from "../gateway/known-limits.js";
+import { encrypt } from "../lib/crypto.js";
 import { chats } from "../gateway/chat-capable.js";
 
 /** Delete usage logs older than `days`. Returns how many rows were removed. */
@@ -20,17 +21,37 @@ export async function fixKeylessProviders() {
   await db.update(providers).set({ type: "keyless-token" }).where(and(eq(providers.type, "keyless"), like(providers.baseUrl, "%llm7.io%")));
 }
 
-/**
- * Providers that need no key (and so were added without the user doing anything) and providers left with no key at all
- * are removed. Providers with a real key are never touched.
- */
+/** A provider with no key and no account has nothing to show, so it is removed. Providers that work without a key keep their (key-less) account and stay. */
 export async function removeKeylessProviders() {
-  const [rows, accs] = await Promise.all([db.select().from(providers), db.select({ providerId: accounts.providerId, secret: accounts.encryptedCredential }).from(accounts)]);
-  // a provider counts as "used" only if some account holds a real credential
-  const used = new Set(accs.filter((a) => { try { return decrypt(a.secret).trim() !== ""; } catch { return true; } }).map((a) => a.providerId));
-  const gone = rows.filter((p) => !getAdapter(p.type).requiresKey || !used.has(p.id)).map((p) => p.id);
+  const [rows, accs] = await Promise.all([db.select().from(providers), db.select({ providerId: accounts.providerId }).from(accounts)]);
+  const used = new Set(accs.map((a) => a.providerId));
+  const gone = rows.filter((p) => !used.has(p.id)).map((p) => p.id);
   if (gone.length) await db.delete(providers).where(inArray(providers.id, gone));
   return gone.length;
+}
+
+const SEEDED = "keyless-providers-added";
+
+/**
+ * Once, add the free providers that need no key (Kilo, OVHcloud, AI Horde...) with their models, so a new install
+ * has something working before any key is pasted. Removing one stays removed.
+ */
+export async function addKeylessProviders() {
+  const [done] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED));
+  if (done) return [];
+  await db.insert(appSettings).values({ key: SEEDED, value: "1" }).onConflictDoNothing();
+  const have = new Set((await db.select({ u: providers.baseUrl }).from(providers)).map((p) => p.u));
+  const made: number[] = [];
+  for (const p of PRESETS.filter((x) => !x.requiresKey && x.category === "keyless" && !have.has(x.baseUrl))) {
+    const [prov] = await db.insert(providers).values({ name: p.name, baseUrl: p.baseUrl, type: p.type }).returning();
+    const known = knownLimits(p.baseUrl);
+    const [acc] = await db
+      .insert(accounts)
+      .values({ providerId: prov!.id, label: p.name, authMethod: "none", encryptedCredential: encrypt(""), planKind: "free", modelAccess: "free", ...(known ? { rpm: known.rpm, rpd: known.rpd } : {}) })
+      .returning();
+    made.push(acc!.id);
+  }
+  return made;
 }
 
 /** Earlier checks switched off embedding, reranking and speech models for not answering chat. Switch them back on. */

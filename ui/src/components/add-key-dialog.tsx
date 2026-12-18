@@ -87,7 +87,7 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
     onError,
   })
 
-  if (created) return <KeyModels accountId={created.id} name={created.name} onClose={onClose} />
+  if (created) return <KeyModels fresh accountId={created.id} name={created.name} onClose={onClose} />
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

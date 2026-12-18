@@ -53,7 +53,7 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
           <span className="min-w-0">
             <span className="block truncate font-medium">{provider.name}</span>
             <span className="block text-xs text-muted-foreground">
-              {keys.length === 0 ? (provider.requiresKey === false ? "No key needed" : "No key yet") : `${keys.length} ${keys.length === 1 ? "key" : "keys"}`}
+              {provider.requiresKey === false ? "No key needed" : keys.length === 0 ? "No key yet" : `${keys.length} ${keys.length === 1 ? "key" : "keys"}`}
             </span>
           </span>
           {keys.length > 0 && (
@@ -63,9 +63,15 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
           )}
           {keys.length > 0 && <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => onAdd(presetId ?? "")} disabled={!presetId}>
-          <Plus /> Add key
-        </Button>
+        {provider.requiresKey === false ? (
+          <Button variant="outline" size="sm" onClick={() => keys[0] && setPick({ id: keys[0].id, name: provider.name })} disabled={!keys[0]}>
+            <ListChecks /> Models
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => onAdd(presetId ?? "")} disabled={!presetId}>
+            <Plus /> Add key
+          </Button>
+        )}
         <Switch checked={provider.enabled} onCheckedChange={(v) => setProvider.mutate(v)} aria-label={`${provider.name} on or off`} />
       </div>
       {open && (
@@ -79,7 +85,7 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
                 <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm sm:pl-16">
                   <Switch size="sm" checked={k.enabled} onCheckedChange={(v) => setKey.mutate({ id: k.id, enabled: v })} aria-label={`${k.label} on or off`} />
                   <span className={cn("size-2 shrink-0 rounded-full", state === "healthy" ? "bg-emerald-500" : state === "paused" ? "bg-amber-500" : "bg-muted-foreground/40")} aria-hidden />
-                  <span className="font-mono text-xs">{k.keyHint || "no key"}</span>
+                  <span className="font-mono text-xs">{k.keyHint || (provider.requiresKey === false ? "no key needed" : "no key")}</span>
                   <span className="min-w-0 truncate text-muted-foreground">{k.label}</span>
                   <Badge variant="outline" className={cn(state === "healthy" && "text-emerald-700 dark:text-emerald-400", state === "paused" && "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400")}>
                     {state === "off" ? "Off" : state === "paused" ? `Paused until ${until}` : "Healthy"}
@@ -94,7 +100,7 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => setPick({ id: k.id, name: provider.name })}>
-                        <ListChecks /> Choose models
+                        <ListChecks /> Models and tests
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem className="text-destructive" onClick={() => setDel({ kind: "key", id: k.id, name: k.label })}>
@@ -107,9 +113,11 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
             })}
           </ul>
           <div className="flex items-center justify-between gap-2 border-t px-4 py-2 sm:pl-16">
-            <Button variant="ghost" size="sm" onClick={() => onAdd(presetId ?? "")} disabled={!presetId}>
-              <Plus /> Add another key
-            </Button>
+            {provider.requiresKey === false ? <span /> : (
+              <Button variant="ghost" size="sm" onClick={() => onAdd(presetId ?? "")} disabled={!presetId}>
+                <Plus /> Add another key
+              </Button>
+            )}
             <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setDel({ kind: "provider", id: provider.id, name: provider.name })}>
               Remove {provider.name} and all its keys
             </Button>
@@ -151,11 +159,24 @@ function ProviderKeys() {
           </Button>
         </EmptyState>
       ) : (
-        <ul className="space-y-2">
-          {rows.map((r) => (
-            <ProviderRow key={r.provider.id} {...r} onAdd={(id) => setAdding(id)} />
-          ))}
-        </ul>
+        <div className="space-y-6">
+          {[
+            { title: "Your keys", list: rows.filter((r) => r.provider.requiresKey !== false) },
+            { title: "No key needed", hint: "Free providers added for you. Nothing to paste; switch off any you don't want.", list: rows.filter((r) => r.provider.requiresKey === false) },
+          ]
+            .filter((g) => g.list.length > 0)
+            .map((g) => (
+              <section key={g.title}>
+                <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{g.title}</h2>
+                {g.hint && <p className="mb-2 text-sm text-muted-foreground">{g.hint}</p>}
+                <ul className="mt-2 space-y-2">
+                  {g.list.map((r) => (
+                    <ProviderRow key={r.provider.id} {...r} onAdd={(id) => setAdding(id)} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+        </div>
       )}
       {adding != null && <AddKeyDialog presetId={adding || undefined} onClose={() => setAdding(null)} />}
     </>

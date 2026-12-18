@@ -24,26 +24,25 @@ describe("providers follow their keys", () => {
     expect((await providers()).some((x) => x.id === p.id)).toBe(false);
   });
 
-  it("clears providers that need no key or have none, and keeps ones with a key", async () => {
+  it("clears a provider with no key at all, and keeps ones with a key", async () => {
     const { removeKeylessProviders } = await import("../src/db/maintenance.js");
-    const free = await (await app.request("/api/providers", j({ preset: "llm7" }))).json();
     const empty = await (await app.request("/api/providers", j({ name: "Empty", baseUrl: "http://127.0.0.1:1/v1" }))).json();
     const keep = await (await app.request("/api/providers", j({ name: "Keep", baseUrl: "http://127.0.0.1:1/v1" }))).json();
     await app.request("/api/accounts", j({ providerId: keep.id, label: "k", apiKey: "secret" }));
     await removeKeylessProviders();
     const ids = (await providers()).map((x) => x.id);
     expect(ids).toContain(keep.id);
-    expect(ids).not.toContain(free.id);
     expect(ids).not.toContain(empty.id);
   });
 });
 
-describe("keyless providers added as ordinary ones", () => {
-  it("are cleared when their only account has no key", async () => {
-    const { removeKeylessProviders } = await import("../src/db/maintenance.js");
-    const p = await (await app.request("/api/providers", j({ name: "Anon", baseUrl: "http://127.0.0.1:1/v1" }))).json();
-    await app.request("/api/accounts", j({ providerId: p.id, label: "anon", apiKey: "", authMethod: "none" }));
-    await removeKeylessProviders();
-    expect((await providers()).some((x) => x.id === p.id)).toBe(false);
+describe("providers that need no key", () => {
+  it("are added once, with a key-less account, and stay removed", async () => {
+    const { addKeylessProviders } = await import("../src/db/maintenance.js");
+    const first = await addKeylessProviders();
+    expect(first.length).toBeGreaterThan(0);
+    const list = (await (await app.request("/api/providers")).json()) as { name: string; requiresKey: boolean }[];
+    expect(list.some((p) => p.name === "Kilo Gateway" && !p.requiresKey)).toBe(true);
+    expect(await addKeylessProviders()).toHaveLength(0); // only once
   });
 });
