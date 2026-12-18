@@ -452,6 +452,12 @@ admin.put("/ranking/strategy", zValidator("json", z.object({ strategy: z.enum(RA
   await applyRanking();
   return c.json({ strategy: await getRankStrategy(), models: await rankedModels() });
 });
+admin.put("/ranking/models", zValidator("json", z.object({ models: z.array(z.object({ providerId: z.number().int(), model: z.string().min(1) })).max(2000), enabled: z.boolean() })), async (c) => {
+  const b = c.req.valid("json");
+  for (const m of b.models) await setModelEnabled(m.providerId, m.model, b.enabled);
+  await applyRanking();
+  return c.json({ ok: true, changed: b.models.length });
+});
 admin.put("/ranking/model", zValidator("json", z.object({ providerId: z.number().int(), model: z.string().min(1), enabled: z.boolean() })), async (c) => {
   const b = c.req.valid("json");
   await setModelEnabled(b.providerId, b.model, b.enabled);

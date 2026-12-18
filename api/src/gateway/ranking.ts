@@ -38,7 +38,16 @@ export interface RankedModel {
   reliability: number;
   score: number;
   rank: number;
+  contextWindow: number | null;
+  /** Best guesses from the model's name; the provider does not say. */
+  vision: boolean;
+  tools: boolean;
+  /** Requests per minute the key allows, when known. */
+  rpm: number | null;
 }
+
+const VISION = /vision|\bvl\b|-vl\b|llava|pixtral|gemini|gpt-4o|gpt-4\.1|gpt-5|llama-?4|gemma-?[34]|omni|claude|molmo|\bvlm\b/i;
+const NO_TOOLS = /guard|aya|gemma-?[12]\b|\b[1-9]b\b|instant/i;
 
 /** Fewer tested models than this and untested ones are added behind them. */
 const MIN_TESTED = 5;
@@ -120,6 +129,10 @@ export async function rankedModels(strategy?: RankStrategy): Promise<RankedModel
       intelligence: intelligenceOf(r.model),
       speed: speedOf(r.testMs ?? null),
       reliability: reliabilityOf(rec?.ok ?? 0, rec?.total ?? 0, status === "ok" || prev?.status === "ok"),
+      contextWindow: Math.max(r.contextWindow ?? 0, prev?.contextWindow ?? 0) || null,
+      vision: VISION.test(r.model),
+      tools: !NO_TOOLS.test(r.model),
+      rpm: Math.max(a.rpm ?? 0, prev?.rpm ?? 0) || null,
     };
     seen.set(key, prev ? { ...entry, speed: Math.max(prev.speed, entry.speed) } : entry);
   }

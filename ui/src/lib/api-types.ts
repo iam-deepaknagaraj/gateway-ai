@@ -110,5 +110,5 @@ export type WorkingModel = { providerId: number; providerName: string; name: str
 export type TokenParts = { system: number; tools: number; history: number; toolResults: number; latest: number }
 
 export type RankStrategy = "balanced" | "smartest" | "fastest" | "reliable" | "manual"
-export type RankedModel = { providerId: number; providerName: string; model: string; name: string; free: boolean; enabled: boolean; status: "ok" | "untested"; intelligence: number; speed: number; reliability: number; score: number; rank: number }
+export type RankedModel = { providerId: number; providerName: string; model: string; name: string; free: boolean; enabled: boolean; status: "ok" | "untested"; intelligence: number; speed: number; reliability: number; score: number; rank: number; contextWindow: number | null; vision: boolean; tools: boolean; rpm: number | null }
 export type Ranking = { strategy: RankStrategy; strategies: RankStrategy[]; models: RankedModel[]; testing?: boolean; step?: string }
