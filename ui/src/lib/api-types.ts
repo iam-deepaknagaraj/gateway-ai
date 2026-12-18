@@ -110,4 +110,4 @@ export type TokenParts = { system: number; tools: number; history: number; toolR
 
 export type RankStrategy = "balanced" | "smartest" | "fastest" | "reliable" | "manual"
 export type RankedModel = { providerId: number; providerName: string; model: string; name: string; free: boolean; enabled: boolean; status: "ok" | "untested"; intelligence: number; speed: number; reliability: number; score: number; rank: number }
-export type Ranking = { strategy: RankStrategy; strategies: RankStrategy[]; models: RankedModel[] }
+export type Ranking = { strategy: RankStrategy; strategies: RankStrategy[]; models: RankedModel[]; testing?: boolean; step?: string }

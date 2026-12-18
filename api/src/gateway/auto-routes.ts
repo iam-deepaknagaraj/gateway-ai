@@ -64,11 +64,11 @@ export async function replaceTargets(routeId: number, targets: { providerId: num
 }
 
 /** One pass: test the free models that are new, then put the ranking into the auto route. Overlapping calls are ignored. */
-export async function autoRoutesTick() {
+export async function autoRoutesTick(limit = 10) {
   if (autoStatus.busy || checkState.running) return false;
   autoStatus.busy = true;
   try {
-    await testNewModels("free");
+    await testNewModels("free", limit);
     // a failure here must never stop the pass
     await applyRanking().catch((e) => console.warn("ranking failed:", e instanceof Error ? e.message : e));
     return true;
@@ -76,6 +76,14 @@ export async function autoRoutesTick() {
     autoStatus.busy = false;
     autoStatus.step = "";
   }
+}
+
+/** "Test now": forget the rate-limit waits and run a bigger pass in the background. Returns false if one is already running. */
+export function testNow() {
+  if (autoStatus.busy || checkState.running) return false;
+  retryAfter.clear();
+  void autoRoutesTick(40).catch((e) => console.warn("testing failed:", e instanceof Error ? e.message : e));
+  return true;
 }
 
 let newest: number | null = null; // its models are tested before anyone else's

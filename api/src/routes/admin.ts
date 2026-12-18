@@ -17,7 +17,7 @@ import { PRESETS } from "../providers/presets.js";
 import { ADAPTER_TYPES, getAdapter } from "../providers/registry.js";
 import { AUTH_METHODS, UpstreamError } from "../providers/types.js";
 import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.js";
-import { kickAutoRoutes } from "../gateway/auto-routes.js";
+import { autoStatus, kickAutoRoutes, testNow } from "../gateway/auto-routes.js";
 import { mountSecurity } from "./admin-security.js";
 import { mountOps } from "./admin-ops.js";
 import { usageReport } from "../gateway/usage-report.js";
@@ -427,7 +427,9 @@ admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id
 // Every enabled, non-failing model across all providers, with its test status.
 admin.get("/models/working", async (c) => c.json(await workingModels()));
 // one ranked list of models, ordered by the chosen strategy; the "auto" model follows it
-admin.get("/ranking", async (c) => c.json({ strategy: await getRankStrategy(), strategies: RANK_STRATEGIES, models: await rankedModels() }));
+admin.get("/ranking", async (c) => c.json({ strategy: await getRankStrategy(), strategies: RANK_STRATEGIES, models: await rankedModels(), testing: autoStatus.busy, step: autoStatus.step }));
+// Test the models that have not been tested yet right now (instead of waiting for the next minute), then re-rank.
+admin.post("/ranking/test", (c) => c.json({ started: testNow(), testing: true }));
 admin.put("/ranking/strategy", zValidator("json", z.object({ strategy: z.enum(RANK_STRATEGIES) })), async (c) => {
   await setRankStrategy(c.req.valid("json").strategy);
   await applyRanking();

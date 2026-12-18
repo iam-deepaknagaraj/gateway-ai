@@ -1,12 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { KeyRound, Search } from "lucide-react"
+import { FlaskConical, KeyRound, Search } from "lucide-react"
 import { useState } from "react"
 import { copy, EmptyState, PageHeader } from "@/components/common"
 import { GetStarted } from "@/components/get-started"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Spinner } from "@/components/loader"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -66,11 +67,21 @@ function Row({ m, onToggle }: { m: RankedModel; onToggle: (m: RankedModel, on: b
 export function ModelsPage() {
   const invalidate = useInvalidate()
   const [q, setQ] = useState("")
-  const ranking = useQuery({ queryKey: ["ranking"], queryFn: () => api<Ranking>("/api/ranking"), refetchInterval: 10_000 })
+  const ranking = useQuery({ queryKey: ["ranking"], queryFn: () => api<Ranking>("/api/ranking"), refetchInterval: (q) => (q.state.data?.testing ? 3_000 : 10_000) })
   const done = () => {
     invalidate("ranking", "routes", "models", "working-models")
   }
   const setStrategy = useMutation({ mutationFn: (strategy: RankStrategy) => api("/api/ranking/strategy", { method: "PUT", json: { strategy } }), onSuccess: done, onError })
+  const [asked, setAsked] = useState(false) // keeps "Testing" on until the first status answer arrives
+  const testNow = useMutation({
+    mutationFn: () => api("/api/ranking/test", { method: "POST" }),
+    onSuccess: () => {
+      setAsked(true)
+      void ranking.refetch()
+      setTimeout(() => setAsked(false), 4000)
+    },
+    onError,
+  })
   const toggle = useMutation({
     mutationFn: (v: { m: RankedModel; on: boolean }) => api("/api/ranking/model", { method: "PUT", json: { providerId: v.m.providerId, model: v.m.model, enabled: v.on } }),
     onSuccess: done,
@@ -81,6 +92,7 @@ export function ModelsPage() {
   const needle = q.trim().toLowerCase()
   const shown = (data?.models ?? []).filter((m) => !needle || m.name.toLowerCase().includes(needle))
   const on = (data?.models ?? []).filter((m) => m.enabled && m.status === "ok").length
+  const testing = !!data?.testing || asked
   const current = STRATEGIES.find((s) => s.id === data?.strategy)
 
   return (
@@ -105,6 +117,9 @@ export function ModelsPage() {
                 ))}
               </TabsList>
             </Tabs>
+            <Button variant="outline" size="sm" disabled={testing || testNow.isPending} onClick={() => testNow.mutate()} title="Test the models that have not been tested yet, then rank them again">
+              {testing ? <Spinner className="animate-spin" /> : <FlaskConical />} {testing ? "Testing…" : "Test now"}
+            </Button>
             <div className="relative ml-auto w-full sm:w-64">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models" className="pl-9" aria-label="Search models" />
