@@ -172,7 +172,7 @@ export function CompareView() {
         </Button>
       )}
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Columns2 className="size-3.5" /> Tip: compare a route such as <code>fast</code> against one specific model to see what the route picked.
+        <Columns2 className="size-3.5" /> Tip: compare <code>auto</code> against one specific model to see what auto picked.
       </p>
     </div>
   )

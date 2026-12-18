@@ -176,7 +176,7 @@ export function DashboardPage() {
                 <Copy />
               </Button>
             </div>
-            <Link to="/connect" hash="keys" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:h-9 max-sm:w-full sm:ml-auto")}>
+            <Link to="/keys" hash="gateway" className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:h-9 max-sm:w-full sm:ml-auto")}>
               Gateway keys
             </Link>
           </div>

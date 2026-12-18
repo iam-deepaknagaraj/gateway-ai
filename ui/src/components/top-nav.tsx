@@ -13,7 +13,7 @@ export const TOP_NAV = [
   { to: "/models", label: "Models", also: [] },
   { to: "/playground", label: "Playground", also: [] },
   { to: "/keys", label: "Keys", also: ["/accounts"] },
-  { to: "/connect", label: "Agents", also: ["/setup"] },
+  { to: "/agents", label: "Agents", also: ["/setup"] },
   { to: "/", label: "Analytics", also: ["/logs", "/usage", "/sessions"] },
   { to: "/settings", label: "Settings", also: ["/profile"] },
 ] as const

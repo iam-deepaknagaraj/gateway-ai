@@ -91,7 +91,7 @@ function KeyDialog({ editing, onClose }: { editing: GatewayKey | null; onClose: 
               </Button>
             </div>
             <DialogFooter className="sm:justify-between">
-              <Link to="/connect" className={buttonVariants({ variant: "outline" })} onClick={onClose}>
+              <Link to="/agents" className={buttonVariants({ variant: "outline" })} onClick={onClose}>
                 <Plug /> How to use it
               </Link>
               <Button onClick={onClose}>Done</Button>

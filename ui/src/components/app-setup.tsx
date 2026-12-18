@@ -5,7 +5,7 @@ import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { CircleCheck, CircleX, Copy, Download, ExternalLink, FlaskConical, Plus, TriangleAlert, X } from "lucide-react"
+import { CircleCheck, CircleX, Copy, Download, ExternalLink, FlaskConical, Plus, TriangleAlert } from "lucide-react"
 import { BASE_ORIGIN, api, onError } from "@/lib/api"
 import { useInvalidate } from "@/lib/queries"
 import { copy } from "@/components/common"
@@ -14,7 +14,8 @@ import { useModelOptions } from "@/lib/model-options"
 import { ToolLogo } from "@/components/tool-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
@@ -51,7 +52,7 @@ const claudeEnv = (v: Vars): [string, string][] => [
   ["ANTHROPIC_DEFAULT_HAIKU_MODEL", v.models[1] ?? v.model],
   ...(v.models[2] ? [["ANTHROPIC_DEFAULT_OPUS_MODEL", v.models[2]] as [string, string]] : []),
 ]
-const AGENT_NOTE: [string, string] = ["The agent loops or says the model can't use tools", "Agents call tools constantly. Choose a route made of models that support tool calling (see the tool-calling tag on the Models page) instead of a single small model."]
+const AGENT_NOTE: [string, string] = ["The agent loops or says the model can't use tools", "Agents call tools constantly. Use auto, or models that support tool calling (see the tool-calling tag on the Models page) instead of a single small model."]
 const AUTH_NOTE: [string, string] = ["401 or 'invalid API key'", "The key must be a gateway key starting with ar-, not a provider key. Create one with the + button above or on the Gateway keys page."]
 const CONN_NOTE: [string, string] = ["Connection refused or timed out", "The tool must be able to reach the server address above. If the tool runs on another machine or in the cloud, use a public address for this server instead of localhost."]
 
@@ -146,7 +147,7 @@ const TOOLS: Tool[] = [
       { title: "Open Cline settings", text: "Click the Cline icon in the sidebar, then the gear at the top." },
       { title: "Choose the provider", text: "API Provider: OpenAI Compatible." },
       { title: "Fill in the fields", text: "Paste these, then Done.", blocks: vals([BASE, KEY, ["Model ID", (v) => v.model]]) },
-      { title: "Start a task", text: "Describe a task. Use a route that supports tool calling so Cline can read and edit files." },
+      { title: "Start a task", text: "Describe a task. Use auto, or a model that supports tool calling, so Cline can read and edit files." },
     ],
     verify: "Cline answers and shows token counts; the request appears in Gateway Logs.",
     trouble: [AGENT_NOTE, AUTH_NOTE, CONN_NOTE],
@@ -162,7 +163,7 @@ const TOOLS: Tool[] = [
       { title: "Open settings", text: "Click the Roo Code icon, then the gear. Add or edit a configuration profile." },
       { title: "Choose the provider", text: "API Provider: OpenAI Compatible." },
       { title: "Fill in the fields", text: "Paste these and save.", blocks: vals([BASE, KEY, ["Model ID", (v) => v.model]]) },
-      { title: "Pick a mode", text: "Choose Code, Architect or Ask. A profile can be set per mode if you want different routes for each." },
+      { title: "Pick a mode", text: "Choose Code, Architect or Ask. A profile can be set per mode if you want a different model for each." },
     ],
     verify: "Send a message. A reply and a new row in Gateway Logs means it works.",
     trouble: [AGENT_NOTE, AUTH_NOTE],
@@ -205,7 +206,7 @@ const TOOLS: Tool[] = [
       },
       {
         title: "Optional: autocomplete",
-        text: "Add this entry under models too. It uses your fast route, since autocomplete sends many tiny requests, each counting against your free limits. Keep the slash at the end of apiBase.",
+        text: "Add this entry under models too. It uses auto, since autocomplete sends many tiny requests, each counting against your free limits. Keep the slash at the end of apiBase.",
         blocks: (v) => [{ label: "config.yaml (add under models)", code: `  - name: ai-routes autocomplete\n    provider: openai\n    model: auto\n    apiBase: ${v.base}/\n    apiKey: ${v.key}\n    roles:\n      - autocomplete` }],
       },
       { title: "Pick it in chat", text: "Save the file and choose ai-routes in the model dropdown." },
@@ -235,7 +236,7 @@ const TOOLS: Tool[] = [
     name: "Claude Code",
     takes: "all",
     group: "Command line",
-    blurb: "Anthropic's coding CLI, running on any model through your routes.",
+    blurb: "Anthropic's coding CLI, running on any model through your gateway.",
     url: "https://docs.anthropic.com/en/docs/claude-code",
     needs: "Claude Code installed (the claude command).",
     steps: [
@@ -330,14 +331,13 @@ const TOOLS: Tool[] = [
     id: "mcp",
     name: "MCP server",
     group: "Any tool",
-    blurb: "Let an AI assistant look at the gateway: routes, resting models, recent errors and token use.",
+    blurb: "Let an AI assistant look at the gateway: your models, resting models, recent errors and token use.",
     needs: "An assistant that supports MCP servers over HTTP (Claude Code, VS Code, Cursor and others).",
     steps: [
       { title: "Claude Code", text: "Run this once.", blocks: (v) => [{ label: "Command", code: `claude mcp add --transport http ai-routes ${v.origin}/mcp --header "Authorization: Bearer ${v.key}"` }] },
       { title: "VS Code", text: "Put this in .vscode/mcp.json, or run MCP: Open User Configuration from the command palette.", blocks: (v) => [{ label: "mcp.json", file: "mcp.json", code: j({ servers: { "ai-routes": { type: "http", url: `${v.origin}/mcp`, headers: { Authorization: `Bearer ${v.key}` } } } }) }] },
-      { title: "Let it change routes (optional)", text: "A gateway key can only read, and only sees its own requests. To let the assistant switch routes on or off and add or remove their models, set ADMIN_TOKEN in api/.env to a long random value, restart the API, and use that value in place of the key. Keep it private: it is full admin access." },
     ],
-    verify: "Ask the assistant which of your routes' models are resting.",
+    verify: "Ask the assistant which of your models are resting.",
     trouble: [["401", "The assistant must send the key in the Authorization header, as above."]],
   },
   {
@@ -350,7 +350,7 @@ const TOOLS: Tool[] = [
     steps: [
       { title: "If the tool has an OpenAI-compatible option", text: "Fill its fields with the three values, or set the variables.", blocks: (v) => [...vals([BASE, KEY, MODELS])(v), { label: "macOS / Linux", code: `export OPENAI_BASE_URL="${v.base}"\nexport OPENAI_API_BASE="${v.base}"\nexport OPENAI_API_KEY="${v.key}"` }, { label: "Windows PowerShell", code: `$env:OPENAI_BASE_URL = "${v.base}"\n$env:OPENAI_API_BASE = "${v.base}"\n$env:OPENAI_API_KEY = "${v.key}"` }] },
       { title: "If it expects Anthropic instead", text: "The base URL has no /v1 at the end.", blocks: (v) => [{ label: "macOS / Linux", code: `export ANTHROPIC_BASE_URL="${v.origin}"\nexport ANTHROPIC_AUTH_TOKEN="${v.key}"` }] },
-      { title: "Use a route name as the model", text: "Any route name (like best or coding) or any Provider/model name works as the model." },
+      { title: "Pick the model", text: "Use auto, or any Provider/model name, as the model." },
     ],
     verify: "Run the tool, ask a question and watch Logs in Gateway.",
     trouble: [CONN_NOTE, AUTH_NOTE, ["No custom endpoint option at all", "Tools like Windsurf and Copilot's inline completions have none, so they cannot use the gateway."]],
@@ -420,7 +420,7 @@ print(llm.invoke("Hello").content)` }] }],
     id: "anthropic",
     name: "Anthropic SDK",
     group: "Code & apps",
-    blurb: "Claude-style tools and the Anthropic SDK work too. Use the address without /v1 as the base URL; any model or route works, not just Claude.",
+    blurb: "Claude-style tools and the Anthropic SDK work too. Use the address without /v1 as the base URL; any model works, not just Claude.",
     steps: [{ title: "Install the package and run this", blocks: (v) => [{ label: "app.py", code: `# pip install anthropic
 import anthropic
 
@@ -440,9 +440,9 @@ print(msg.content[0].text)` }] }],
     blurb: "Gives you a ChatGPT-style web app on top of your gateway.",
     steps: [
       { title: "Go to Admin Settings, then Connections" },
-      { title: "Add an OpenAI connection", text: "Paste the URL and key below, then save. Your routes appear in the model list.", blocks: (v) => [{ label: "Values to paste", code: `URL: ${v.base}\nKey: ${v.key}` }] },
+      { title: "Add an OpenAI connection", text: "Paste the URL and key below, then save. auto appears in the model list.", blocks: (v) => [{ label: "Values to paste", code: `URL: ${v.base}\nKey: ${v.key}` }] },
     ],
-    verify: "Pick a route in the model list and send a message.",
+    verify: "Pick auto in the model list and send a message.",
   },
   {
     id: "more",
@@ -521,19 +521,20 @@ export function AppSetup() {
   const [picked, setPicked] = useState<string[]>([])
   const [ctx, setCtx] = useState("128000")
   const [out, setOut] = useState("8192")
-  const [toolId, setToolId] = useState("cursor")
+  const [toolId, setToolId] = useState<string | null>(null)
+  const [advanced, setAdvanced] = useState(false)
   const [check, setCheck] = useState<{ ok: boolean; text: string } | null>(null)
 
   const options = useModelOptions()
-  const chosenModels = picked.length ? picked : [options.find((o) => o.value === "auto")?.value || options.find((o) => o.hint === "route")?.value || options[0]?.value || "best"]
+  const chosenModels = picked.length ? picked : [options.find((o) => o.value === "auto")?.value || options[0]?.value || "auto"]
   const chosen = chosenModels[0]
   const toggle = (m: string) => setPicked(chosenModels.includes(m) ? (chosenModels.length > 1 ? chosenModels.filter((x) => x !== m) : chosenModels) : [...chosenModels, m])
   const cleanOrigin = origin.trim().replace(/\/+$/, "").replace(/\/v1$/, "") || BASE_ORIGIN
   const vars: Vars = { origin: cleanOrigin, base: `${cleanOrigin}/v1`, key: key.trim() || "ar-YOUR_GATEWAY_KEY", model: chosen, models: chosenModels, ctx: Number(ctx) || 128000, out: Number(out) || 8192 }
-  const tool = TOOLS.find((t) => t.id === toolId) ?? TOOLS[0]
+  const tool = TOOLS.find((t) => t.id === toolId) ?? null
 
   const script = useQuery({ queryKey: ["setup-script"], queryFn: () => api<{ path: string | null }>("/api/setup-script"), staleTime: Infinity })
-  const command = script.data?.path && SCRIPTED.includes(tool.id) ? setupCommand(script.data.path, tool.id, vars) : null
+  const command = script.data?.path && tool && SCRIPTED.includes(tool.id) ? setupCommand(script.data.path, tool.id, vars) : null
 
   const makeKey = useMutation({
     mutationFn: () =>
@@ -581,84 +582,66 @@ export function AppSetup() {
 
   return (
     <>
-
       <Card className="mb-4">
-        <CardHeader>
-          <CardTitle>1. Your details</CardTitle>
-          <CardDescription>These are only used to fill in the settings below. The key is not saved anywhere.</CardDescription>
-        </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
             <div className="space-y-1.5">
-              <Label htmlFor="ide-origin">Server address</Label>
-              <Input id="ide-origin" value={origin} onChange={(e) => setOrigin(e.target.value)} className="font-mono text-xs" />
-              <p className="text-xs text-muted-foreground">Use a public address if your tool runs somewhere else (some tools, like Cursor, can't reach localhost).</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ide-key">Gateway key</Label>
+              <Label htmlFor="ide-key">Your gateway key</Label>
               <div className="flex gap-2">
-                <Input id="ide-key" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ar-… paste, or create one" className="font-mono text-xs" autoComplete="off" />
-                <Button variant="outline" size="icon" aria-label="Create a key for my IDE" title="Create a new key for this" disabled={makeKey.isPending} onClick={() => makeKey.mutate()}>
-                  {makeKey.isPending ? <Spinner className="animate-spin" /> : <Plus />}
+                <Input id="ide-key" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Create one, or paste a key that starts with ar-" className="font-mono text-xs" autoComplete="off" />
+                <Button disabled={makeKey.isPending} onClick={() => makeKey.mutate()}>
+                  {makeKey.isPending ? <Spinner className="animate-spin" /> : <Plus />} Create key
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                <Link to="/connect" hash="keys" className="underline underline-offset-4">
-                  Your keys
-                </Link>{" "}
-                is where you add limits per key.
+                It fills in every app below. Manage keys and limits under{" "}
+                <Link to="/keys" hash="gateway" className="underline underline-offset-4">
+                  Keys
+                </Link>
+                . Apps use the model name <span className="font-mono">{chosen}</span>.
               </p>
             </div>
-            <div className="space-y-1.5">
-              <Label>Models or routes</Label>
-              <SearchPicker options={options} value={chosen} values={chosenModels} onChange={toggle} title="Models" description="Pick one or several. Routes first, then every provider model" ariaLabel="Models" />
-              {chosenModels.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {chosenModels.map((m, i) => (
-                    <Button key={m} size="xs" variant="secondary" aria-label={`Remove ${m}`} title={`Remove ${m}`} onClick={() => toggle(m)}>
-                      <span className="max-w-48 truncate font-mono">{m}</span>
-                      {i === 0 && <span className="text-muted-foreground">main</span>}
-                      <X />
-                    </Button>
-                  ))}
-                </div>
-              )}
-              <p className="text-xs text-muted-foreground">A route (like coding) falls back automatically, which suits agents. The first pick is the main one. A key you create here only allows the models shown.</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-end gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="ide-ctx">Context window (tokens)</Label>
-              <Input id="ide-ctx" inputMode="numeric" value={ctx} onChange={(e) => setCtx(e.target.value)} className="w-36" />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="ide-out">Max reply (tokens)</Label>
-              <Input id="ide-out" inputMode="numeric" value={out} onChange={(e) => setOut(e.target.value)} className="w-36" />
-            </div>
-            <Button variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
-              {test.isPending ? <Spinner className="animate-spin" /> : <FlaskConical />} Test connection
+            <Button variant="ghost" size="sm" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>
+              {advanced ? "Hide advanced" : "Advanced"}
             </Button>
-            {check && (
-              <span className={cn("flex items-center gap-1.5 text-sm whitespace-pre-line", check.ok ? "text-emerald-700 dark:text-emerald-400" : "text-destructive")}>
-                {check.ok ? <CircleCheck className="size-4" /> : <CircleX className="size-4" />} {check.text}
-              </span>
-            )}
           </div>
-          <p className="text-xs text-muted-foreground">The context and reply sizes are only used by tools that ask for them (Zed, Copilot Chat).</p>
+          {advanced && (
+            <div className="space-y-4 border-t pt-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ide-origin">Server address</Label>
+                  <Input id="ide-origin" value={origin} onChange={(e) => setOrigin(e.target.value)} className="font-mono text-xs" />
+                  <p className="text-xs text-muted-foreground">Use a public address if the app runs somewhere else (some apps, like Cursor, can't reach localhost).</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Model name</Label>
+                  <SearchPicker options={options} value={chosen} values={chosenModels} onChange={toggle} title="Models" description="Pick one or several" ariaLabel="Models" />
+                  <p className="text-xs text-muted-foreground">auto uses your ranked list. The first pick is the main one.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ide-ctx">Context window (tokens)</Label>
+                  <Input id="ide-ctx" inputMode="numeric" value={ctx} onChange={(e) => setCtx(e.target.value)} className="w-36" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ide-out">Max reply (tokens)</Label>
+                  <Input id="ide-out" inputMode="numeric" value={out} onChange={(e) => setOut(e.target.value)} className="w-36" />
+                </div>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      <Card className="mb-4">
-        <CardHeader>
-          <CardTitle>2. Choose your tool</CardTitle>
-        </CardHeader>
+      <Card>
         <CardContent className="space-y-4">
           {GROUPS.map((g) => (
             <div key={g}>
               <div className="mb-2 text-xs font-medium text-muted-foreground">{g}</div>
               <Stagger each className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
                 {TOOLS.filter((t) => t.group === g).map((t) => (
-                  <Button key={t.id} variant="outline" aria-pressed={t.id === tool.id} onClick={() => setToolId(t.id)} className={cn("h-auto justify-start gap-2.5 px-2.5 py-2", t.id === tool.id && "border-primary bg-primary/5 ring-1 ring-primary")}>
+                  <Button key={t.id} variant="outline"  onClick={() => setToolId(t.id)} className={cn("h-auto justify-start gap-2.5 px-2.5 py-2", false && "border-primary bg-primary/5 ring-1 ring-primary")}>
                     <ToolLogo id={t.id} className="size-8" />
                     <span className="min-w-0 truncate text-left text-sm font-medium">{t.name}</span>
                   </Button>
@@ -669,9 +652,12 @@ export function AppSetup() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-3">
+      <Dialog open={!!tool} onOpenChange={(o) => !o && setToolId(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          {tool && (
+            <>
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-3">
             <ToolLogo id={tool.id} className="size-10" />
             <span>Set up {tool.name}</span>
             <Badge variant="outline">{tool.group}</Badge>
@@ -680,10 +666,10 @@ export function AppSetup() {
                 Website <ExternalLink className="size-3" />
               </a>
             )}
-          </CardTitle>
-          <CardDescription>{tool.blurb}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
+          </DialogTitle>
+          <DialogDescription>{tool.blurb}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-5">
           {tool.needs && (
             <p className="text-sm">
               <span className="font-medium">You need:</span> <span className="text-muted-foreground">{tool.needs}</span>
@@ -760,8 +746,11 @@ export function AppSetup() {
               ))}
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -7,12 +7,12 @@ import { KIND_ICON, KindBadges } from "@/components/kind-badges"
 import { KIND_LABEL, KIND_ORDER, modelKinds, type Kind } from "@/lib/model-kinds"
 import { cn } from "@/lib/utils"
 
-/** Searchable model chooser: routes first, then every provider/model, grouped by provider. */
+/** Searchable model chooser: auto first, then every provider/model, grouped by provider. */
 export function ModelPicker({ models, value, onChange, className }: { models: string[]; value: string | null; onChange: (m: string) => void; className?: string }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState("")
   const [kind, setKind] = useState<Kind | "all">("all")
-  // Routes (aliases) are chat models; for provider/model the kind comes from the model name.
+  // Auto (and older named lists) are chat models; for provider/model the kind comes from the model name.
   const kindsOf = (m: string): Kind[] => (m.includes("/") ? modelKinds(m.slice(m.indexOf("/") + 1)) : ["text"])
   const counts = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -33,10 +33,10 @@ export function ModelPicker({ models, value, onChange, className }: { models: st
       if (needle && !m.toLowerCase().includes(needle)) continue
       if (kind !== "all" && !kindsOf(m).includes(kind)) continue
       const slash = m.indexOf("/")
-      const key = slash < 0 ? "Routes" : m.slice(0, slash)
+      const key = slash < 0 ? "Auto" : m.slice(0, slash)
       g.set(key, [...(g.get(key) ?? []), m])
     }
-    return [...g.entries()].sort(([a], [b]) => (a === "Routes" ? -1 : b === "Routes" ? 1 : a.localeCompare(b)))
+    return [...g.entries()].sort(([a], [b]) => (a === "Auto" ? -1 : b === "Auto" ? 1 : a.localeCompare(b)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [models, q, kind])
   const short = value ? (value.includes("/") ? value.slice(value.indexOf("/") + 1) : value) : null
@@ -51,7 +51,7 @@ export function ModelPicker({ models, value, onChange, className }: { models: st
         <DialogContent className="max-h-[80vh] gap-3 sm:max-w-lg">
           <DialogHeader icon={<Sparkles />}>
             <DialogTitle>Choose a model</DialogTitle>
-            <DialogDescription>{models.length} available. Routes are your own aliases with fallback.</DialogDescription>
+            <DialogDescription>{models.length} available. Auto uses your ranked list and moves to the next model when one fails.</DialogDescription>
           </DialogHeader>
           <div className="relative">
             <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -76,7 +76,7 @@ export function ModelPicker({ models, value, onChange, className }: { models: st
             {groups.map(([group, list]) => (
               <div key={group} className="mb-2">
                 <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-popover py-1 text-xs font-medium text-muted-foreground">
-                  {group === "Routes" && <Route className="size-3" />} {group} <span className="tabular-nums">({list.length})</span>
+                  {group === "Auto" && <Route className="size-3" />} {group} <span className="tabular-nums">({list.length})</span>
                 </div>
                 {list.map((m) => (
                   <Button
@@ -89,7 +89,7 @@ export function ModelPicker({ models, value, onChange, className }: { models: st
                       setQ("")
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{group === "Routes" ? m : m.slice(group.length + 1)}</span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs">{group === "Auto" ? m : m.slice(group.length + 1)}</span>
                     {group !== "Routes" && <KindBadges id={m.slice(group.length + 1)} className="hidden shrink-0 sm:flex" />}
                     {m === value && <Check className="size-4" />}
                   </Button>

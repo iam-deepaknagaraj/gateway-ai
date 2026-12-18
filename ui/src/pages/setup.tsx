@@ -161,7 +161,7 @@ export function SetupPage() {
                 Back
               </Button>
               <span className="flex gap-2">
-                <Link to="/connect" className={buttonVariants({ variant: "outline" })}>
+                <Link to="/agents" className={buttonVariants({ variant: "outline" })}>
                   Set up Cursor, Cline…
                 </Link>
                 <Link to="/" className={buttonVariants()}>

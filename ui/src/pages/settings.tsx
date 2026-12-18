@@ -35,7 +35,7 @@ export function SettingsPage() {
                   <div className="font-semibold">Connect your apps</div>
                   <p className="text-sm text-muted-foreground">Ready-made setup for Cursor, Cline, Continue, Open WebUI, Aider, Python, Node and curl.</p>
                 </div>
-                <Link to="/connect" className={buttonVariants({ variant: "outline" })}>
+                <Link to="/agents" className={buttonVariants({ variant: "outline" })}>
                   Open <ArrowRight />
                 </Link>
               </CardContent>
