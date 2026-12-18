@@ -30,6 +30,7 @@ function niceName(id: string) {
       return /^[a-z]/.test(w) ? w[0].toUpperCase() + w.slice(1) : w
     })
   const text = words.join(" ").replace(/GPT OSS/, "GPT-OSS")
+  if (!text) return id // nothing readable left, so show the model id as the provider names it
   return free ? `${text} (free)` : text
 }
 const ctxLabel = (n: number) => (n >= 1_000_000 ? `${Math.round(n / 100_000) / 10}M ctx` : n >= 1000 ? `${Math.round(n / 1000)}K ctx` : `${n} ctx`)
