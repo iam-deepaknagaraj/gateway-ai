@@ -37,3 +37,13 @@ describe("providers follow their keys", () => {
     expect(ids).not.toContain(empty.id);
   });
 });
+
+describe("keyless providers added as ordinary ones", () => {
+  it("are cleared when their only account has no key", async () => {
+    const { removeKeylessProviders } = await import("../src/db/maintenance.js");
+    const p = await (await app.request("/api/providers", j({ name: "Anon", baseUrl: "http://127.0.0.1:1/v1" }))).json();
+    await app.request("/api/accounts", j({ providerId: p.id, label: "anon", apiKey: "", authMethod: "none" }));
+    await removeKeylessProviders();
+    expect((await providers()).some((x) => x.id === p.id)).toBe(false);
+  });
+});

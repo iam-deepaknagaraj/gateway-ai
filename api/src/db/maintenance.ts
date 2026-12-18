@@ -1,6 +1,7 @@
 import { and, eq, like, lt, sql, inArray } from "drizzle-orm";
 import { db } from "./client.js";
 import { accounts, providers, usageLogs, accountModels } from "./schema.js";
+import { decrypt } from "../lib/crypto.js";
 import { getAdapter } from "../providers/registry.js";
 import { chats } from "../gateway/chat-capable.js";
 
@@ -24,8 +25,9 @@ export async function fixKeylessProviders() {
  * are removed. Providers with a real key are never touched.
  */
 export async function removeKeylessProviders() {
-  const [rows, accs] = await Promise.all([db.select().from(providers), db.select({ providerId: accounts.providerId }).from(accounts)]);
-  const used = new Set(accs.map((a) => a.providerId));
+  const [rows, accs] = await Promise.all([db.select().from(providers), db.select({ providerId: accounts.providerId, secret: accounts.encryptedCredential }).from(accounts)]);
+  // a provider counts as "used" only if some account holds a real credential
+  const used = new Set(accs.filter((a) => { try { return decrypt(a.secret).trim() !== ""; } catch { return true; } }).map((a) => a.providerId));
   const gone = rows.filter((p) => !getAdapter(p.type).requiresKey || !used.has(p.id)).map((p) => p.id);
   if (gone.length) await db.delete(providers).where(inArray(providers.id, gone));
   return gone.length;
