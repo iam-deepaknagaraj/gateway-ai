@@ -588,7 +588,7 @@ export function AppSetup() {
             <div className="space-y-1.5">
               <Label htmlFor="ide-key">Your gateway key</Label>
               <div className="flex gap-2">
-                <Input id="ide-key" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Create one, or paste a key that starts with ar-" className="font-mono text-xs" autoComplete="off" />
+                <Input id="ide-key" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Create one, or paste a key that starts with ar-" className="font-mono text-xs" autoComplete="off" />
                 <Button disabled={makeKey.isPending} onClick={() => makeKey.mutate()}>
                   {makeKey.isPending ? <Spinner className="animate-spin" /> : <Plus />} Create key
                 </Button>

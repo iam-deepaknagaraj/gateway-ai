@@ -85,7 +85,7 @@ function KeyDialog({ editing, onClose }: { editing: GatewayKey | null; onClose: 
               <DialogDescription>Copy it now. For security only a hash is stored, so it can't be shown again.</DialogDescription>
             </DialogHeader>
             <div className="flex gap-2">
-              <Input readOnly value={created.key} aria-label="New gateway key" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
+              <Input readOnly type="password" value={created.key} aria-label="New gateway key" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
               <Button variant="outline" onClick={() => copy(created.key, "Key copied")}>
                 <Copy /> Copy
               </Button>
