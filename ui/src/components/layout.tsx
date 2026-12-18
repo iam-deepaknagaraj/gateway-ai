@@ -17,7 +17,7 @@ import { api, AUTH_EVENT, getToken } from "@/lib/api"
 import type { Me } from "@/lib/api-types"
 import { EASE } from "@/lib/motion"
 
-const TITLES: Record<string, string> = { "/accounts": "Key" }
+const TITLES: Record<string, string> = {}
 
 /** The name of this page, for the browser tab. */
 function where(path: string) {

@@ -1,6 +1,5 @@
 import { useMutation } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { ChevronDown, KeyRound, ListChecks, MoreHorizontal, Plus, SlidersHorizontal, Trash2 } from "lucide-react"
+import { ChevronDown, KeyRound, ListChecks, MoreHorizontal, Plus, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { AddKeyDialog } from "@/components/add-key-dialog"
 import { ConfirmDialog, EmptyState, PageHeader } from "@/components/common"
@@ -96,9 +95,6 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => setPick({ id: k.id, name: provider.name })}>
                         <ListChecks /> Choose models
-                      </DropdownMenuItem>
-                      <DropdownMenuItem render={<Link to="/accounts/$id" params={{ id: String(k.id) }} />}>
-                        <SlidersHorizontal /> Limits and details
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem className="text-destructive" onClick={() => setDel({ kind: "key", id: k.id, name: k.label })}>

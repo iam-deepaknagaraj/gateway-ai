@@ -2,7 +2,6 @@ import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/
 import { Layout } from "@/components/layout"
 import { AnalyticsPage } from "@/pages/analytics"
 import { ModelsPage } from "@/pages/models"
-import { AccountDetailPage } from "@/pages/account-detail"
 
 import { AgentsPage } from "@/pages/agents"
 import { KeysPage } from "@/pages/keys"
@@ -27,7 +26,6 @@ const routeTree = root.addChildren([
   page("/analytics", AnalyticsPage),
   page("/keys", KeysPage),
   page("/models", ModelsPage),
-  page("/accounts/$id", AccountDetailPage),
   page("/agents", AgentsPage),
   page("/playground", PlaygroundPage),
   page("/settings", SettingsPage),
