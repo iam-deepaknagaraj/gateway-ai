@@ -3,7 +3,7 @@ import { db } from "../db/client.js";
 import { accountModels, accounts, appSettings, providers, routes, usageLogs } from "../db/schema.js";
 import { accessAllows } from "../providers/types.js";
 import { replaceTargets } from "./auto-routes.js";
-import { NON_CHAT, spread, strength } from "./route-planner.js";
+import { NICHE, NON_CHAT, spread, strength } from "./route-planner.js";
 
 /**
  * One ranked list of every model the gateway can use, ordered by a single strategy. The "auto" model follows that order:
@@ -93,7 +93,7 @@ export async function rankedModels(strategy?: RankStrategy): Promise<RankedModel
   for (const r of rows) {
     const a = accById.get(r.accountId);
     const p = a ? provById.get(a.providerId) : undefined;
-    if (!a || !p || !a.enabled || !p.enabled || !r.available || r.testStatus === "fail" || NON_CHAT.test(r.model)) continue;
+    if (!a || !p || !a.enabled || !p.enabled || !r.available || r.testStatus === "fail" || NON_CHAT.test(r.model) || NICHE.test(r.model)) continue;
     const free = r.free ?? a.planKind === "free";
     if (!accessAllows(a.modelAccess, free)) continue;
     const key = `${p.id}:${r.model}`;

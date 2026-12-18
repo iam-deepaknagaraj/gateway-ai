@@ -24,6 +24,14 @@ beforeAll(async () => {
 });
 afterAll(() => upstream.close());
 
+describe("language-specific models", () => {
+  it("are kept out of the ranking", async () => {
+    const { NICHE } = await import("../src/gateway/route-planner.js");
+    for (const m of ["allam-2-7b", "mistral-saba-24b", "jais-30b-chat", "llama-sea-lion-v3"]) expect(NICHE.test(m)).toBe(true);
+    for (const m of ["llama-3.3-70b", "qwen3-coder-32b", "gemini-2.5-flash", "gpt-4o-mini"]) expect(NICHE.test(m)).toBe(false);
+  });
+});
+
 describe("scores", () => {
   it("rates bigger and newer models as smarter", async () => {
     const { intelligenceOf } = await import("../src/gateway/ranking.js");

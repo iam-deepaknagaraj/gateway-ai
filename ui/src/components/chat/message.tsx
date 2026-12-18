@@ -155,7 +155,7 @@ export function MessageView({ msg, streaming, canRegenerate, onRegenerate }: { m
                   <span className="inline-flex items-center gap-1.5" title={`Answered by ${msg.meta.provider}, model ${msg.meta.model}`}>
                     <ProviderLogo name={msg.meta.provider} className="size-4" />
                     <span className="font-medium text-foreground">{msg.meta.provider}</span>
-                    <span className="font-mono">{msg.meta.model}</span>
+                    <span className="font-mono text-foreground/80">{msg.meta.model}</span>
                   </span>
                 ) : null}
                 <span className="tabular-nums">{msg.meta.ms} ms</span>
