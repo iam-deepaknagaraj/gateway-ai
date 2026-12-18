@@ -1,13 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router"
 import { motion } from "framer-motion"
 import { Wordmark } from "@/components/logo"
-import { within } from "@/components/side-nav"
 import { cn } from "@/lib/utils"
 
 /**
  * The new, flat navigation: six places, one job each. `to` is where it goes today; `also` lists the existing pages that
  * belong under it until later phases fold them in (the old pages are removed phase by phase, see the redesign plan).
  */
+const within = (path: string, base: string) => path === base || (base !== "/" && path.startsWith(`${base}/`))
+
 export const TOP_NAV = [
   { to: "/routes", label: "Models", also: ["/models"] },
   { to: "/playground", label: "Playground", also: [] },
