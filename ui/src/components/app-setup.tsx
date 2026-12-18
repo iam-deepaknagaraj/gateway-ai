@@ -723,8 +723,8 @@ export function AppSetup() {
                   <Button size="sm" variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
                     {test.isPending ? <Spinner className="animate-spin" /> : <FlaskConical />} Test the gateway now
                   </Button>
-                  <Link to="/logs" className={buttonVariants({ size: "sm", variant: "outline" })}>
-                    Open Logs
+                  <Link to="/analytics" hash="requests" className={buttonVariants({ size: "sm", variant: "outline" })}>
+                    Open requests
                   </Link>
                 </div>
                 {check && (

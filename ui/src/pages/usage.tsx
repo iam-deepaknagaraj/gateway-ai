@@ -1,4 +1,3 @@
-import { SectionTabs } from "@/components/section-tabs"
 import { Stagger } from "@/components/motion"
 import { Capacity } from "@/components/capacity"
 import { SavingsCard, type Savings } from "@/components/savings-card"
@@ -9,7 +8,7 @@ import { useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Download } from "lucide-react"
 import { api, fmtNum, fmtUsd } from "@/lib/api"
-import { EmptyState, PageHeader } from "@/components/common"
+import { EmptyState, SubHeader } from "@/components/common"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -173,7 +172,7 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
   URL.revokeObjectURL(url)
 }
 
-export function UsagePage() {
+export function UsageView() {
   const [days, setDays] = useState("7")
   const q = useQuery({
     queryKey: ["usage-report", days],
@@ -218,8 +217,7 @@ export function UsagePage() {
 
   return (
     <>
-      <SectionTabs section="activity" />
-      <PageHeader title="Token usage" description="What you have used, and what your accounts still have available.">
+      <SubHeader description="What you have used, and what your accounts still have available.">
         <Tabs value={days} onValueChange={(v) => setDays(String(v))} className="max-w-full min-w-0">
           <TabsList>
             {RANGES.map((o) => (
@@ -232,7 +230,7 @@ export function UsagePage() {
         <Button variant="outline" disabled={!models.length} onClick={exportAll}>
           <Download /> CSV
         </Button>
-      </PageHeader>
+      </SubHeader>
 
       {q.isError && !r && <EmptyState title="Could not load the report" hint={q.error instanceof Error ? q.error.message : "Try again."} />}
       {r && (

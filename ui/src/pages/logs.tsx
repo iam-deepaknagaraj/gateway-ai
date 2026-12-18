@@ -1,4 +1,3 @@
-import { SectionTabs } from "@/components/section-tabs"
 import { Stagger } from "@/components/motion"
 import { useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, CornerDownRight, Search } from "lucide-react"
@@ -6,7 +5,7 @@ import { fmtNum } from "@/lib/api"
 import type { LogRow } from "@/lib/api-types"
 import { useAccounts, useLogs, useProviders } from "@/lib/queries"
 import { LogDetail } from "@/components/log-detail"
-import { EmptyState, PageHeader } from "@/components/common"
+import { EmptyState, SubHeader } from "@/components/common"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -76,7 +75,7 @@ function Summary({ rows }: { rows: LogRow[] }) {
   )
 }
 
-export function LogsPage() {
+export function RequestsView() {
   const [outcome, setOutcome] = useState("all")
   const [modelInput, setModelInput] = useState("")
   const [model, setModel] = useState("")
@@ -117,14 +116,13 @@ export function LogsPage() {
 
   return (
     <>
-      <SectionTabs section="activity" />
-      <PageHeader title="Requests" description="Every upstream attempt, including failed ones that triggered a fallback.">
+      <SubHeader description="Every upstream attempt, including failed ones that triggered a fallback.">
         <div className="flex items-center gap-2 rounded-lg border px-3 py-1.5">
           <span className={cn("size-2 rounded-full", live ? "animate-pulse bg-emerald-500" : "bg-muted-foreground/40")} aria-hidden />
           <Label htmlFor="live">Live</Label>
           <Switch id="live" checked={live} onCheckedChange={setLive} />
         </div>
-      </PageHeader>
+      </SubHeader>
 
       <Summary rows={everything.data ?? []} />
 
@@ -140,7 +138,7 @@ export function LogsPage() {
         </Tabs>
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Filter by model" className="pl-9" value={modelInput} onChange={(e) => setModelInput(e.target.value)} placeholder="Filter by model or route, e.g. coding" />
+          <Input aria-label="Filter by model" className="pl-9" value={modelInput} onChange={(e) => setModelInput(e.target.value)} placeholder="Filter by model, e.g. auto" />
         </div>
         <span className="text-xs text-muted-foreground">Latest {fmtNum(rows.length)} requests</span>
       </div>

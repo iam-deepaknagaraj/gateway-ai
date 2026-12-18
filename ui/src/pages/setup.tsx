@@ -164,7 +164,7 @@ export function SetupPage() {
                 <Link to="/agents" className={buttonVariants({ variant: "outline" })}>
                   Set up Cursor, Cline…
                 </Link>
-                <Link to="/" className={buttonVariants()}>
+                <Link to="/models" className={buttonVariants()}>
                   Finish <ArrowRight />
                 </Link>
               </span>

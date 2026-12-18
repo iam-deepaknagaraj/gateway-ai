@@ -4,8 +4,7 @@ import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react"
 import { api, fmtNum, fmtTime } from "@/lib/api"
 import type { LogRow } from "@/lib/api-types"
 import { explain } from "@/lib/explain"
-import { EmptyState, PageHeader } from "@/components/common"
-import { SectionTabs } from "@/components/section-tabs"
+import { EmptyState, SubHeader } from "@/components/common"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -64,14 +63,13 @@ function Timeline({ session, onClose }: { session: Session; onClose: () => void 
   )
 }
 
-export function SessionsPage() {
+export function SessionsView() {
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => api<Session[]>("/api/sessions"), refetchInterval: 10_000 })
   const [open, setOpen] = useState<Session | null>(null)
   const rows = sessions.data ?? []
   return (
     <>
-      <SectionTabs section="activity" />
-      <PageHeader title="Sessions" description="Each conversation from your editors and apps over the last 7 days, with every call it made. A pause of 30 minutes starts a new one." />
+      <SubHeader description="Each conversation from your editors and apps over the last 7 days, with every call it made. A pause of 30 minutes starts a new one." />
       {sessions.data && !rows.length ? (
         <EmptyState title="No sessions yet" hint="Requests sent from now on are grouped here." />
       ) : (

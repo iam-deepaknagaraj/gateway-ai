@@ -1,6 +1,6 @@
 import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router"
 import { Layout } from "@/components/layout"
-import { DashboardPage } from "@/pages/dashboard"
+import { AnalyticsPage } from "@/pages/analytics"
 import { ModelsPage } from "@/pages/models"
 import { ProviderDetailPage } from "@/pages/provider-detail"
 import { AccountDetailPage } from "@/pages/account-detail"
@@ -8,9 +8,6 @@ import { OpenRouterCallbackPage } from "@/pages/oauth-openrouter"
 
 import { AgentsPage } from "@/pages/agents"
 import { KeysPage } from "@/pages/keys"
-import { LogsPage } from "@/pages/logs"
-import { SessionsPage } from "@/pages/sessions"
-import { UsagePage } from "@/pages/usage"
 import { PlaygroundPage } from "@/pages/playground"
 import { SetupPage } from "@/pages/setup"
 import { SettingsPage } from "@/pages/settings"
@@ -30,7 +27,8 @@ const moved = (path: string, to = "/keys", hash = "") =>
   })
 
 const routeTree = root.addChildren([
-  page("/", DashboardPage),
+  moved("/", "/models"),
+  page("/analytics", AnalyticsPage),
   moved("/my-providers"),
   page("/keys", KeysPage),
   moved("/providers"),
@@ -45,9 +43,9 @@ const routeTree = root.addChildren([
   moved("/routes/auto", "/models"),
   page("/agents", AgentsPage),
   moved("/connect", "/agents"),
-  page("/logs", LogsPage),
-  page("/sessions", SessionsPage),
-  page("/usage", UsagePage),
+  moved("/logs", "/analytics", "requests"),
+  moved("/sessions", "/analytics", "sessions"),
+  moved("/usage", "/analytics", "usage"),
   page("/playground", PlaygroundPage),
   moved("/compare", "/playground", "compare"),
   page("/setup", SetupPage),

@@ -14,16 +14,15 @@ export const TOP_NAV = [
   { to: "/playground", label: "Playground", also: [] },
   { to: "/keys", label: "Keys", also: ["/accounts"] },
   { to: "/agents", label: "Agents", also: ["/setup"] },
-  { to: "/", label: "Analytics", also: ["/logs", "/usage", "/sessions"] },
+  { to: "/analytics", label: "Analytics", also: ["/logs", "/usage", "/sessions"] },
   { to: "/settings", label: "Settings", also: ["/profile"] },
 ] as const
 
 /** Which top-bar item owns this page. Where two items could claim a page, the earlier one in the list wins its own `to`. */
 export function topNavActive(path: string) {
   const first = `/${path.split("/")[1]}`
-  const exact = TOP_NAV.find((i) => within(first, i.to) && i.to !== "/")
+  const exact = TOP_NAV.find((i) => within(first, i.to))
   if (exact) return exact.to
-  if (path === "/") return "/"
   return TOP_NAV.find((i) => i.also.some((base) => within(first, base)))?.to
 }
 
