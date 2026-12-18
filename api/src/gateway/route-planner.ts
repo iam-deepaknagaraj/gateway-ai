@@ -1,7 +1,7 @@
 /** Helpers for ranking models: what a model name says about it, and how to spread a list across providers. */
 
 // Names that are not chat models, so they never join the ranking.
-export const NON_CHAT = /embed|whisper|tts|rerank|image|flux|stable|diffusion|audio|moderat|guard|transcri|speech|dall|sdxl|midjourney|ocr|translat|reward|safety|parse|detector|:batch$/i;
+export const NON_CHAT = /embed|whisper|tts|rerank|image|flux|stable|diffusion|audio|moderat|guard|transcri|speech|dall|sdxl|midjourney|ocr|translat|reward|safety|parse|detector|orpheus|playai|kokoro|parler|bark\b|voice|:batch$/i;
 
 // Models built for one language or purpose answer an ordinary "hello" in that language, so auto never picks them.
 export const NICHE = /allam|\bjais\b|sea-?lion|arabic|saba\b|bloomz|llm-jp|kanana|hyperclova|sarvam|indic/i;
