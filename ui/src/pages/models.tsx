@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, onError } from "@/lib/api"
-import type { RankedModel, Ranking, RankStrategy } from "@/lib/api-types"
+import type { RankedModel, Ranking, RankStrategy, WorkingModel } from "@/lib/api-types"
+import { modelKinds, type Kind } from "@/lib/model-kinds"
 import { ctxLabel, niceName } from "@/lib/model-name"
 import { useAccounts, useInvalidate } from "@/lib/queries"
 import { cn } from "@/lib/utils"
@@ -87,6 +88,87 @@ function Row({ m, onToggle }: { m: RankedModel; onToggle: (m: RankedModel, on: b
   )
 }
 
+type Budget = { windowHours: number; items: { name: string; provider: string; limit: number; used: number }[]; unknown: number; limit: number; used: number }
+const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}K` : String(n))
+
+/** What the free plans allow in a day, against what has been used. Only models with a known limit are counted. */
+function BudgetCard() {
+  const budget = useQuery({ queryKey: ["ranking-budget"], queryFn: () => api<Budget>("/api/ranking/budget"), refetchInterval: 30_000 })
+  const b = budget.data
+  if (!b || (b.items.length === 0 && b.unknown === 0)) return null
+  const left = Math.max(0, b.limit - b.used)
+  const pct = b.limit ? Math.min(100, (left / b.limit) * 100) : 0
+  const shown = b.items.slice(0, 12)
+  return (
+    <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Daily token budget</h2>
+        {b.items.length > 0 && (
+          <span className="text-sm text-muted-foreground tabular-nums">
+            <strong className="text-foreground">{compact(left)}</strong> remaining · {Math.round(pct)}% of {compact(b.limit)} · {compact(b.used)} used
+          </span>
+        )}
+      </div>
+      {b.items.length > 0 ? (
+        <>
+          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Daily tokens remaining">
+            <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${pct}%` }} />
+          </div>
+          <ul className="mt-4 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((i) => (
+              <li key={`${i.provider}:${i.name}`} className="flex items-center gap-2" title={`${i.provider} · ${i.name}`}>
+                <span className={cn("size-2 shrink-0 rounded-full", i.used >= i.limit ? "bg-red-500" : i.used > i.limit * 0.8 ? "bg-amber-500" : "bg-violet-500")} />
+                <span className="min-w-0 flex-1 truncate">{i.name.includes("/") ? niceName(i.name) : i.name}</span>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {compact(i.used)} / {compact(i.limit)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className="mt-3 text-xs text-muted-foreground">
+        Limits are what each provider publishes for its free plan (or what you set on a key), counted over the last {b.windowHours} hours.
+        {b.items.length > shown.length ? ` ${b.items.length - shown.length} more not shown.` : ""}
+        {b.unknown > 0 ? ` ${b.unknown} models have no published quota.` : ""}
+      </p>
+    </section>
+  )
+}
+
+const OTHER_KINDS: { id: Kind; label: string }[] = [
+  { id: "image", label: "Image" },
+  { id: "video", label: "Video" },
+  { id: "audio", label: "Audio" },
+  { id: "embedding", label: "Embeddings" },
+]
+
+/** Models that are not chat models: listed by kind, not ranked (a request names the model it wants). */
+function OtherModels({ kind }: { kind: Kind }) {
+  const all = useQuery({ queryKey: ["working-models"], queryFn: () => api<WorkingModel[]>("/api/models/working") })
+  const list = (all.data ?? []).filter((m) => modelKinds(m.model).includes(kind))
+  return list.length === 0 ? (
+    <EmptyState title={`No ${kind} models`} hint="None of your keys offers a model of this kind yet." />
+  ) : (
+    <ul className="divide-y overflow-hidden rounded-2xl border bg-card/60">
+      {list.map((m) => (
+        <li key={m.name} className="flex items-center gap-3 px-4 py-3">
+          <ProviderLogo name={m.providerName} className="size-8 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold" title={m.name}>
+              {m.model}
+            </span>
+            <span className="text-xs text-muted-foreground">{m.providerName}</span>
+          </div>
+          {m.free && <Badge variant="secondary">Free</Badge>}
+          {m.status === "untested" && <Badge variant="outline">Not tested yet</Badge>}
+          <code className="hidden text-xs text-muted-foreground sm:block">{m.name}</code>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** Keys and models the gateway is resting right now, after errors or limits. */
 function RouterPressure() {
   const accounts = useAccounts(10_000)
@@ -129,6 +211,7 @@ function RouterPressure() {
 export function ModelsPage() {
   const invalidate = useInvalidate()
   const [q, setQ] = useState("")
+  const [kind, setKind] = useState<"chat" | Kind>("chat")
   const [vision, setVision] = useState(false)
   const [tools, setTools] = useState(false)
   const [ctx, setCtx] = useState(0)
@@ -176,7 +259,19 @@ export function ModelsPage() {
     <>
       <PageHeader title="Models" description="Pick a routing strategy. In Manual mode the order stays as it is; the other strategies route by live score across reliability, speed and intelligence. Send the model name auto to use this list." />
       <GetStarted ready={on} />
-      {data && data.models.length === 0 ? (
+      <Tabs value={kind} onValueChange={(v) => setKind(v as "chat" | Kind)} className="mb-4">
+        <TabsList>
+          <TabsTrigger value="chat">Chat models</TabsTrigger>
+          {OTHER_KINDS.map((k) => (
+            <TabsTrigger key={k.id} value={k.id}>
+              {k.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      {kind !== "chat" ? (
+        <OtherModels kind={kind} />
+      ) : data && data.models.length === 0 ? (
         <EmptyState title="No models yet" hint="Add a key and the models it unlocks appear here, ranked.">
           <Link to="/keys" className={buttonVariants()}>
             <KeyRound /> Add a key
@@ -213,6 +308,8 @@ export function ModelsPage() {
               </Badge>
             </div>
           </section>
+
+          <BudgetCard />
 
           <RouterPressure />
 

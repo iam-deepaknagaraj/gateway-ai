@@ -26,6 +26,7 @@ import { replayOn, setReplay, storedRequest } from "../gateway/replay.js";
 import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
 import { NICHE, NON_CHAT } from "../gateway/route-planner.js";
+import { modelLimits as publishedLimits } from "../providers/free-limits.js";
 import { RANK_STRATEGIES, applyRanking, tierOf, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, testAccountModel } from "../gateway/model-check.js";
@@ -445,6 +446,50 @@ admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id
 admin.get("/models/working", async (c) => c.json(await workingModels()));
 // one ranked list of models, ordered by the chosen strategy; the "auto" model follows it
 admin.get("/ranking", async (c) => c.json({ strategy: await getRankStrategy(), strategies: RANK_STRATEGIES, models: await rankedModels(), testing: autoStatus.busy, step: autoStatus.step }));
+// Token budget for the last 24 hours: only where a limit is known (published by the provider, or set on a key).
+admin.get("/ranking/budget", async (c) => {
+  const [ranked, provs, accs, used] = await Promise.all([
+    rankedModels(),
+    db.select().from(providers),
+    db.select().from(accounts).where(eq(accounts.enabled, true)),
+    db
+      .select({ accountId: usageLogs.accountId, model: usageLogs.upstreamModel, tokens: sql<number>`coalesce(sum(coalesce(${usageLogs.tokensIn}, 0) + coalesce(${usageLogs.tokensOut}, 0)), 0)::int` })
+      .from(usageLogs)
+      .where(gte(usageLogs.ts, sql`now() - interval '24 hours'`))
+      .groupBy(usageLogs.accountId, usageLogs.upstreamModel),
+  ]);
+  const provOf = new Map(provs.map((p) => [p.id, p]));
+  const accProv = new Map(accs.map((a) => [a.id, a.providerId]));
+  const usedBy = new Map<string, number>(); // providerId:model
+  const usedByProv = new Map<number, number>();
+  for (const u of used) {
+    const pid = u.accountId == null ? undefined : accProv.get(u.accountId);
+    if (pid == null) continue;
+    usedBy.set(`${pid}:${u.model}`, (usedBy.get(`${pid}:${u.model}`) ?? 0) + u.tokens);
+    usedByProv.set(pid, (usedByProv.get(pid) ?? 0) + u.tokens);
+  }
+  const items: { name: string; provider: string; limit: number; used: number }[] = [];
+  const wholeDone = new Set<number>();
+  let unknown = 0;
+  for (const m of ranked.filter((x) => x.enabled)) {
+    const prov = provOf.get(m.providerId);
+    if (!prov) continue;
+    const keys = accs.filter((a) => a.providerId === m.providerId);
+    const own = Math.max(0, ...keys.map((a) => a.tpd ?? 0));
+    const pub = publishedLimits(prov.baseUrl, m.model);
+    if (own > 0 || pub?.tpd != null) {
+      const whole = own > 0 || pub?.scope === "account";
+      if (whole) {
+        if (wholeDone.has(m.providerId)) continue;
+        wholeDone.add(m.providerId);
+        items.push({ name: `${prov.name} (all models)`, provider: prov.name, limit: own || pub!.tpd!, used: usedByProv.get(m.providerId) ?? 0 });
+      } else items.push({ name: m.model, provider: prov.name, limit: pub!.tpd!, used: usedBy.get(`${m.providerId}:${m.model}`) ?? 0 });
+    } else unknown++;
+  }
+  const limit = items.reduce((n, i) => n + i.limit, 0);
+  const total = items.reduce((n, i) => n + Math.min(i.used, i.limit), 0);
+  return c.json({ windowHours: 24, items, unknown, limit, used: total });
+});
 // Test the models that have not been tested yet right now (instead of waiting for the next minute), then re-rank.
 admin.post("/ranking/test", (c) => c.json({ started: testNow(), testing: true }));
 admin.put("/ranking/strategy", zValidator("json", z.object({ strategy: z.enum(RANK_STRATEGIES) })), async (c) => {

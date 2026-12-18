@@ -89,6 +89,16 @@ describe("the ranked list", () => {
     expect(order).toHaveLength(3);
   });
 
+  it("reports a token budget where a limit is set on a key", async () => {
+    const accs = (await (await app.request("/api/accounts")).json()) as { id: number; providerId: number }[];
+    const mine = accs.find((a) => a.providerId === providerId)!;
+    await app.request(`/api/accounts/${mine.id}`, j({ tpd: 50_000 }, "PATCH"));
+    const b = (await (await app.request("/api/ranking/budget")).json()) as { limit: number; used: number; items: { name: string; limit: number }[] };
+    expect(b.items.some((i) => i.name.includes("all models") && i.limit === 50_000)).toBe(true);
+    expect(b.limit).toBeGreaterThanOrEqual(50_000);
+    expect(b.used).toBe(0);
+  });
+
   it("still gives auto some models before any test has passed", async () => {
     const { db } = await import("../src/db/client.js");
     const { accountModels, routes } = await import("../src/db/schema.js");
