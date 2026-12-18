@@ -40,6 +40,9 @@ export interface RankedModel {
   rank: number;
 }
 
+/** Fewer tested models than this and untested ones are added behind them. */
+const MIN_TESTED = 5;
+
 const WEIGHTS: Record<RankStrategy, [number, number, number]> = {
   // intelligence, speed, reliability
   balanced: [0.4, 0.25, 0.35],
@@ -134,7 +137,11 @@ export async function applyRanking(): Promise<number> {
   if (strategy === "manual") return 0;
   const [existing] = await db.select().from(routes).where(eq(routes.alias, "auto"));
   if (existing && !existing.auto) return 0;
-  const ranked = (await rankedModels(strategy)).filter((m) => m.enabled && m.status === "ok");
+  const all = (await rankedModels(strategy)).filter((m) => m.enabled);
+  // Tested models lead. While there are only a few, untested ones follow, so "auto" works right after a key is added
+  // (a failing one just falls through to the next) and gets re-ordered once their tests finish.
+  const tested = all.filter((m) => m.status === "ok");
+  const ranked = tested.length >= MIN_TESTED ? tested : [...tested, ...all.filter((m) => m.status !== "ok")];
   if (!ranked.length) return 0;
   // balanced also spreads across providers, so one provider's limit cannot take the whole list down
   const order = strategy === "balanced" ? spread(ranked, MAX_IN_ROUTE) : ranked.slice(0, MAX_IN_ROUTE);

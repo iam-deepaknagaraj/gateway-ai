@@ -89,6 +89,17 @@ describe("the ranked list", () => {
     expect(order).toHaveLength(3);
   });
 
+  it("still gives auto some models before any test has passed", async () => {
+    const { db } = await import("../src/db/client.js");
+    const { accountModels, routes } = await import("../src/db/schema.js");
+    await db.update(accountModels).set({ testStatus: null, testMs: null });
+    await db.delete(routes); // no auto route yet, as right after the first key is added
+    expect((await app.request("/api/ranking/strategy", j({ strategy: "balanced" }, "PUT"))).status).toBe(200);
+    expect(await autoModels()).toHaveLength(3); // untested models fill in until enough have passed
+    await db.update(accountModels).set({ testStatus: "ok", testMs: 400 });
+    await app.request("/api/ranking/strategy", j({ strategy: "smartest" }, "PUT"));
+  });
+
   it("drops a model that is switched off, and brings it back when switched on", async () => {
     await app.request("/api/ranking/model", j({ providerId, model: "llama-70b", enabled: false }, "PUT"));
     expect(await autoModels()).not.toContain("llama-70b");
