@@ -88,51 +88,75 @@ function Row({ m, onToggle }: { m: RankedModel; onToggle: (m: RankedModel, on: b
   )
 }
 
-type Budget = { windowHours: number; items: { name: string; provider: string; limit: number; used: number }[]; unknown: number; limit: number; used: number }
+type BudgetItem = { name: string; provider: string; limit: number; used: number }
+type Monthly = { unit: "requests" | "tokens"; items: BudgetItem[]; limit: number; used: number }
+type Budget = { windowHours: number; items: BudgetItem[]; unknown: number; limit: number; used: number; monthly?: Monthly[] }
 const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}K` : String(n))
 
-/** What the free plans allow in a day, against what has been used. Only models with a known limit are counted. */
-function BudgetCard() {
-  const budget = useQuery({ queryKey: ["ranking-budget"], queryFn: () => api<Budget>("/api/ranking/budget"), refetchInterval: 30_000 })
-  const b = budget.data
-  if (!b || (b.items.length === 0 && b.unknown === 0)) return null
-  const left = Math.max(0, b.limit - b.used)
-  const pct = b.limit ? Math.min(100, (left / b.limit) * 100) : 0
-  const shown = b.items.slice(0, 12)
+/** One budget: a bar for what is left, then each model or provider with its own used / limit. */
+function BudgetPanel({ title, unit, items, limit, used, note }: { title: string; unit: string; items: BudgetItem[]; limit: number; used: number; note: string }) {
+  const left = Math.max(0, limit - used)
+  const pct = limit ? Math.min(100, (left / limit) * 100) : 0
+  const shown = items.slice(0, 12)
   return (
     <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Daily token budget</h2>
-        {b.items.length > 0 && (
-          <span className="text-sm text-muted-foreground tabular-nums">
-            <strong className="text-foreground">{compact(left)}</strong> remaining · {Math.round(pct)}% of {compact(b.limit)} · {compact(b.used)} used
-          </span>
-        )}
+        <h2 className="font-semibold">{title}</h2>
+        <span className="text-sm text-muted-foreground tabular-nums">
+          <strong className="text-foreground">{compact(left)}</strong> remaining · {Math.round(pct)}% of {compact(limit)} · {compact(used)} used
+        </span>
       </div>
-      {b.items.length > 0 ? (
-        <>
-          <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Daily tokens remaining">
-            <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${pct}%` }} />
-          </div>
-          <ul className="mt-4 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            {shown.map((i) => (
-              <li key={`${i.provider}:${i.name}`} className="flex items-center gap-2" title={`${i.provider} · ${i.name}`}>
-                <span className={cn("size-2 shrink-0 rounded-full", i.used >= i.limit ? "bg-red-500" : i.used > i.limit * 0.8 ? "bg-amber-500" : "bg-violet-500")} />
-                <span className="min-w-0 flex-1 truncate">{i.name.includes("/") ? niceName(i.name) : i.name}</span>
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {compact(i.used)} / {compact(i.limit)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
+      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${title}: ${unit} remaining`}>
+        <div className="h-full rounded-full bg-violet-500 transition-[width]" style={{ width: `${pct}%` }} />
+      </div>
+      <ul className="mt-4 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((i) => (
+          <li key={`${i.provider}:${i.name}`} className="flex items-center gap-2" title={`${i.provider} · ${i.name}`}>
+            <span className={cn("size-2 shrink-0 rounded-full", i.used >= i.limit ? "bg-red-500" : i.used > i.limit * 0.8 ? "bg-amber-500" : "bg-violet-500")} />
+            <span className="min-w-0 flex-1 truncate">{i.name.includes("/") ? niceName(i.name) : i.name}</span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {compact(i.used)} / {compact(i.limit)}
+            </span>
+          </li>
+        ))}
+      </ul>
       <p className="mt-3 text-xs text-muted-foreground">
-        Limits are what each provider publishes for its free plan (or what you set on a key), counted over the last {b.windowHours} hours.
-        {b.items.length > shown.length ? ` ${b.items.length - shown.length} more not shown.` : ""}
-        {b.unknown > 0 ? ` ${b.unknown} models have no published quota.` : ""}
+        {note}
+        {items.length > shown.length ? ` ${items.length - shown.length} more not shown.` : ""}
       </p>
     </section>
+  )
+}
+
+/** What the free plans allow, against what has been used: per month where a provider counts that way, and per day. Only known limits are counted. */
+function BudgetCard() {
+  const budget = useQuery({ queryKey: ["ranking-budget"], queryFn: () => api<Budget>("/api/ranking/budget"), refetchInterval: 30_000 })
+  const b = budget.data
+  if (!b) return null
+  return (
+    <>
+      {(b.monthly ?? []).map((m) => (
+        <BudgetPanel
+          key={m.unit}
+          title={m.unit === "tokens" ? "Monthly token budget" : "Monthly request budget"}
+          unit={m.unit}
+          items={m.items}
+          limit={m.limit}
+          used={m.used}
+          note={`What each provider's free plan allows per calendar month, in ${m.unit}. Counted from the 1st.`}
+        />
+      ))}
+      {b.items.length > 0 && (
+        <BudgetPanel
+          title="Daily token budget"
+          unit="tokens"
+          items={b.items}
+          limit={b.limit}
+          used={b.used}
+          note={`Limits are what each provider publishes for its free plan (or what you set on a key), over the last ${b.windowHours} hours.${b.unknown > 0 ? ` ${b.unknown} models have no published quota.` : ""}`}
+        />
+      )}
+    </>
   )
 }
 

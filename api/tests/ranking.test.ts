@@ -139,3 +139,10 @@ describe("the ranked list", () => {
     expect(await autoModels()).toEqual(before);
   });
 });
+
+describe("published monthly limits", () => {
+  it("lists Cohere's 1,000 calls a month", async () => {
+    const { modelLimits } = await import("../src/providers/free-limits.js");
+    expect(modelLimits("https://api.cohere.ai/compatibility/v1", "command-a")?.rpmo).toBe(1000);
+  });
+});

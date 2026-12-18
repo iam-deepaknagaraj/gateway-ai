@@ -488,7 +488,43 @@ admin.get("/ranking/budget", async (c) => {
   }
   const limit = items.reduce((n, i) => n + i.limit, 0);
   const total = items.reduce((n, i) => n + Math.min(i.used, i.limit), 0);
-  return c.json({ windowHours: 24, items, unknown, limit, used: total });
+
+  // Monthly limits (some free plans count calls or tokens per calendar month): used since the 1st.
+  const monthRows = await db
+    .select({
+      accountId: usageLogs.accountId,
+      model: usageLogs.upstreamModel,
+      calls: sql<number>`count(*)::int`,
+      tokens: sql<number>`coalesce(sum(coalesce(${usageLogs.tokensIn}, 0) + coalesce(${usageLogs.tokensOut}, 0)), 0)::int`,
+    })
+    .from(usageLogs)
+    .where(gte(usageLogs.ts, sql`date_trunc('month', now())`))
+    .groupBy(usageLogs.accountId, usageLogs.upstreamModel);
+  const mUsed = (pid: number, model: string | null, unit: "requests" | "tokens") =>
+    monthRows.filter((r) => r.accountId != null && accProv.get(r.accountId) === pid && (model == null || r.model === model)).reduce((n, r) => n + (unit === "requests" ? r.calls : r.tokens), 0);
+  const monthly: { unit: "requests" | "tokens"; items: { name: string; provider: string; limit: number; used: number }[]; limit: number; used: number }[] = [];
+  const addMonthly = (unit: "requests" | "tokens", item: { name: string; provider: string; limit: number; used: number }) => {
+    let sec = monthly.find((s) => s.unit === unit);
+    if (!sec) monthly.push((sec = { unit, items: [], limit: 0, used: 0 }));
+    sec.items.push(item);
+    sec.limit += item.limit;
+    sec.used += Math.min(item.used, item.limit);
+  };
+  const doneMonthly = new Set<string>();
+  for (const m of ranked.filter((x) => x.enabled)) {
+    const prov = provOf.get(m.providerId);
+    const pub = prov ? publishedLimits(prov.baseUrl, m.model) : null;
+    if (!prov || !pub) continue;
+    for (const [unit, lim] of [["requests", pub.rpmo], ["tokens", pub.tpmo]] as const) {
+      if (lim == null) continue;
+      const whole = pub.scope === "account";
+      const key = whole ? `${unit}:${m.providerId}` : `${unit}:${m.providerId}:${m.model}`;
+      if (doneMonthly.has(key)) continue;
+      doneMonthly.add(key);
+      addMonthly(unit, { name: whole ? `${prov.name} (all models)` : m.model, provider: prov.name, limit: lim, used: mUsed(m.providerId, whole ? null : m.model, unit) });
+    }
+  }
+  return c.json({ windowHours: 24, items, unknown, limit, used: total, monthly });
 });
 // Test the models that have not been tested yet right now (instead of waiting for the next minute), then re-rank.
 admin.post("/ranking/test", (c) => c.json({ started: testNow(), testing: true }));
