@@ -25,7 +25,8 @@ import { listSessions, sessionRows } from "../gateway/sessions.js";
 import { replayOn, setReplay, storedRequest } from "../gateway/replay.js";
 import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
-import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
+import { NICHE, NON_CHAT } from "../gateway/route-planner.js";
+import { RANK_STRATEGIES, applyRanking, tierOf, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, testAccountModel } from "../gateway/model-check.js";
 import { collectModels, handleChat, passthrough } from "./v1.js";
@@ -255,13 +256,14 @@ admin.get("/accounts/:id/models", async (c) => {
   }
   const rows = await db.select().from(accountModels).where(and(eq(accountModels.accountId, x.acc.id), eq(accountModels.available, true))).orderBy(accountModels.model);
   const [fresh] = await db.select({ syncedAt: accounts.modelsSyncedAt, autoSync: accounts.autoSync, autoCheck: accounts.autoCheck }).from(accounts).where(eq(accounts.id, x.acc.id));
-  const details = rows.map((r) => ({ id: r.model, free: r.free, enabled: r.enabled, autoDisabled: r.autoDisabled, priceIn: r.priceIn, priceOut: r.priceOut, priceManual: r.priceManual, testStatus: r.testStatus, testedAt: r.testedAt, testMs: r.testMs, testError: r.testError, contextWindow: r.contextWindow, isNew: r.isNew && Date.now() - r.firstSeen.getTime() < NEW_FOR_MS }));
+  const details = rows.map((r) => ({ id: r.model, free: r.free, enabled: r.enabled, autoDisabled: r.autoDisabled, priceIn: r.priceIn, priceOut: r.priceOut, priceManual: r.priceManual, testStatus: r.testStatus, testedAt: r.testedAt, testMs: r.testMs, testError: r.testError, contextWindow: r.contextWindow, tier: tierOf(r.model), chat: !NON_CHAT.test(r.model) && !NICHE.test(r.model), isNew: r.isNew && Date.now() - r.firstSeen.getTime() < NEW_FOR_MS }));
   return c.json({
     ok: details.length > 0,
     message: details.length ? `${details.length} models` : (syncError ?? "The provider returned no models"),
     syncError,
     ms: Date.now() - started,
     provider: x.prov.name,
+    planKind: x.acc.planKind,
     models: details.map((d) => d.id),
     details,
     syncedAt: fresh?.syncedAt ?? null,

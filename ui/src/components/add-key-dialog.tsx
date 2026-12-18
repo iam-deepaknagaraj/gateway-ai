@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query"
 import { ExternalLink, Search } from "lucide-react"
 import { useMemo, useState } from "react"
+import { KeyModels } from "@/components/key-models"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -35,6 +36,7 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
   const [q, setQ] = useState("")
   const [text, setText] = useState("")
   const [params, setParams] = useState<Record<string, string>>({})
+  const [created, setCreated] = useState<{ id: number; name: string } | null>(null)
 
   const all = presets.data ?? []
   const preset = all.find((p) => p.id === picked)
@@ -60,27 +62,32 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
       provider ??= await api<Provider>("/api/providers", { method: "POST", json: { preset: preset.id, ...(hasParams ? { params } : {}) } })
       const mine: Pick<Account, "label">[] = (accounts.data ?? []).filter((a) => a.providerId === provider.id)
       let added = 0
+      let firstId: number | null = null
       const failed: string[] = []
       for (const secret of needsKey ? keys : [""]) {
         try {
           const label = nextLabel(provider.name, mine)
-          await api("/api/accounts", { method: "POST", json: { providerId: provider.id, label, apiKey: secret, planKind: preset.freeTier || !needsKey ? "free" : "paid", modelAccess: "any" } })
+          const made = await api<{ id: number }>("/api/accounts", { method: "POST", json: { providerId: provider.id, label, apiKey: secret, planKind: preset.freeTier || !needsKey ? "free" : "paid", modelAccess: preset.freeTier ? "free" : "any" } })
           mine.push({ label })
+          firstId ??= made.id
           added++
         } catch (e) {
           failed.push(e instanceof Error ? e.message : String(e))
         }
       }
-      return { added, failed }
+      return { added, failed, firstId, name: provider.name }
     },
-    onSuccess: ({ added, failed }) => {
+    onSuccess: ({ added, failed, firstId, name }) => {
       invalidate("providers", "accounts", "models", "routes")
-      if (added) toast.success(`${added === 1 ? "Key added" : `${added} keys added`}. The models are being found and tested in the background.`)
+      if (added) toast.success(`${added === 1 ? "Key added" : `${added} keys added`}. Now choose its models.`)
       if (failed.length) toast.error(`${failed.length} not added: ${failed[0]}`)
-      if (added) onClose()
+      if (added === 1 && firstId != null) setCreated({ id: firstId, name })
+      else if (added) onClose()
     },
     onError,
   })
+
+  if (created) return <KeyModels accountId={created.id} name={created.name} onClose={onClose} />
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

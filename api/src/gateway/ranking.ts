@@ -52,6 +52,11 @@ const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
 
 /** How strong the model is, 0-100, from its name (size, family, version). */
 export const intelligenceOf = (model: string) => clamp(((strength(model) - 40) / 80) * 100);
+/** A plain size label for a model, from its intelligence score. */
+export const tierOf = (model: string) => {
+  const n = intelligenceOf(model);
+  return n < 30 ? "Small" : n < 50 ? "Medium" : n < 70 ? "Large" : "Frontier";
+};
 /** How quickly it answered: 100 when instant, about 50 at three seconds, nothing known = middle. */
 export const speedOf = (ms: number | null) => (ms == null ? 50 : clamp(100 * Math.exp(-ms / 4300)));
 /** What share of real requests worked (when there are enough of them), otherwise what its last test said. */
