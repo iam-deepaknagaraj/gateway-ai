@@ -1,14 +1,16 @@
 import { useMutation } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ChevronDown, KeyRound, Plus, Trash2 } from "lucide-react"
+import { ChevronDown, KeyRound, ListChecks, MoreHorizontal, Plus, SlidersHorizontal, Trash2 } from "lucide-react"
 import { useState } from "react"
 import { AddKeyDialog } from "@/components/add-key-dialog"
 import { ConfirmDialog, EmptyState, PageHeader } from "@/components/common"
 import { HashTabs } from "@/components/hash-tabs"
+import { KeyModels } from "@/components/key-models"
 import { KeysList } from "@/components/keys-list"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Switch } from "@/components/ui/switch"
 import { api, onError } from "@/lib/api"
 import type { Account, Provider } from "@/lib/api-types"
@@ -21,6 +23,7 @@ export const isHealthy = (a: Pick<Account, "enabled" | "cooldownUntil">, now = D
 function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; keys: Account[]; presetId?: string; onAdd: (presetId: string) => void }) {
   const invalidate = useInvalidate()
   const [open, setOpen] = useState(false)
+  const [pick, setPick] = useState<{ id: number; name: string } | null>(null)
   const [del, setDel] = useState<{ kind: "provider" | "key"; id: number; name: string } | null>(null)
   const healthy = keys.filter((k) => isHealthy(k)).length
 
@@ -56,7 +59,7 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
           </span>
           {keys.length > 0 && (
             <Badge variant={healthy === keys.length ? "secondary" : "outline"} className={cn(healthy === keys.length ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>
-              {healthy} healthy
+              {healthy === keys.length ? `${healthy} healthy` : keys.some((k) => k.enabled) ? `${healthy} healthy · ${keys.filter((k) => k.enabled).length - healthy} paused` : "off"}
             </Badge>
           )}
           {keys.length > 0 && <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />}
@@ -67,26 +70,57 @@ function ProviderRow({ provider, keys, presetId, onAdd }: { provider: Provider; 
         <Switch checked={provider.enabled} onCheckedChange={(v) => setProvider.mutate(v)} aria-label={`${provider.name} on or off`} />
       </div>
       {open && (
-        <ul className="divide-y border-t">
-          {keys.map((k) => (
-            <li key={k.id} className="flex items-center gap-3 px-3 py-2 pl-15 text-sm">
-              <Link to="/accounts/$id" params={{ id: String(k.id) }} className="min-w-0 flex-1 truncate underline-offset-4 hover:underline" title="Choose models, limits and prices for this key">
-                {k.label}
-              </Link>
-              <span className={cn("text-xs", isHealthy(k) ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400")}>{!k.enabled ? "Off" : isHealthy(k) ? "Healthy" : "Resting"}</span>
-              <Switch size="sm" checked={k.enabled} onCheckedChange={(v) => setKey.mutate({ id: k.id, enabled: v })} aria-label={`${k.label} on or off`} />
-              <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" aria-label={`Remove ${k.label}`} onClick={() => setDel({ kind: "key", id: k.id, name: k.label })}>
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-          <li className="flex justify-end px-3 py-2">
+        <div className="border-t bg-muted/20">
+          <ul className="divide-y">
+            {keys.map((k) => {
+              const resting = !!k.cooldownUntil && new Date(k.cooldownUntil).getTime() > Date.now()
+              const state = !k.enabled ? "off" : resting ? "paused" : "healthy"
+              const until = k.cooldownUntil ? new Date(k.cooldownUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""
+              return (
+                <li key={k.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-sm sm:pl-16">
+                  <Switch size="sm" checked={k.enabled} onCheckedChange={(v) => setKey.mutate({ id: k.id, enabled: v })} aria-label={`${k.label} on or off`} />
+                  <span className={cn("size-2 shrink-0 rounded-full", state === "healthy" ? "bg-emerald-500" : state === "paused" ? "bg-amber-500" : "bg-muted-foreground/40")} aria-hidden />
+                  <span className="font-mono text-xs">{k.keyHint || "no key"}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">{k.label}</span>
+                  <Badge variant="outline" className={cn(state === "healthy" && "text-emerald-700 dark:text-emerald-400", state === "paused" && "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400")}>
+                    {state === "off" ? "Off" : state === "paused" ? `Paused until ${until}` : "Healthy"}
+                  </Badge>
+                  <Badge variant="secondary" className="tabular-nums" title="Requests in the last 24 hours">
+                    {k.usedRpd} {k.usedRpd === 1 ? "request" : "requests"} today
+                  </Badge>
+                  <span className="ml-auto text-xs text-muted-foreground">added {new Date(k.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`Options for ${k.label}`} />}>
+                      <MoreHorizontal />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => setPick({ id: k.id, name: provider.name })}>
+                        <ListChecks /> Choose models
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link to="/accounts/$id" params={{ id: String(k.id) }} />}>
+                        <SlidersHorizontal /> Limits and details
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem className="text-destructive" onClick={() => setDel({ kind: "key", id: k.id, name: k.label })}>
+                        <Trash2 /> Remove key
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex items-center justify-between gap-2 border-t px-4 py-2 sm:pl-16">
+            <Button variant="ghost" size="sm" onClick={() => onAdd(presetId ?? "")} disabled={!presetId}>
+              <Plus /> Add another key
+            </Button>
             <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setDel({ kind: "provider", id: provider.id, name: provider.name })}>
               Remove {provider.name} and all its keys
             </Button>
-          </li>
-        </ul>
+          </div>
+        </div>
       )}
+      {pick && <KeyModels accountId={pick.id} name={pick.name} onClose={() => setPick(null)} />}
       <ConfirmDialog
         open={!!del}
         onOpenChange={(o) => !o && setDel(null)}

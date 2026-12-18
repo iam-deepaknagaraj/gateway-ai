@@ -54,6 +54,15 @@ async function probe(prov: { type: string; baseUrl: string; name: string }, apiK
 }
 
 const idParam = (c: { req: { param: (k: string) => string } }) => Number(c.req.param("id"));
+/** "sk-o…aa5e": enough to tell keys apart, never enough to use one. */
+const hint = (enc: string) => {
+  try {
+    const k = decrypt(enc).trim();
+    return k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : k ? "••••" : "";
+  } catch {
+    return "";
+  }
+};
 const strip = <T extends { encryptedCredential?: unknown }>({ encryptedCredential: _omit, ...rest }: T) => rest;
 
 /* ───────── providers ───────── */
@@ -134,6 +143,7 @@ admin.get("/accounts", async (c) => {
   return c.json(
     rows.map((a) => ({
       ...strip(a),
+      keyHint: hint(a.encryptedCredential),
       providerName: name.get(a.providerId) ?? "?",
       usedRpm: usage.get(a.id)?.rpm ?? 0,
       usedRpd: usage.get(a.id)?.rpd ?? 0,

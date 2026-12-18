@@ -12,6 +12,7 @@ export type Account = {
   providerId: number
   providerName: string
   label: string
+  keyHint?: string
   planKind: PlanKind
   modelAccess: "any" | "free" | "paid"
   enabled: boolean
