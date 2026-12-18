@@ -1,13 +1,15 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { motion } from "framer-motion"
 import { useEffect, useState } from "react"
-import { LogOut, Menu, Settings, UserRound } from "lucide-react"
+import { LayoutTemplate, LogOut, Menu, Settings, UserRound } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiProgress } from "@/components/loader"
 import { Wordmark } from "@/components/logo"
 import { InternetBanner } from "@/components/offline"
 import { NAV, SideNav, within } from "@/components/side-nav"
+import { TopNav, TopNavBrand } from "@/components/top-nav"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { setNewNav, useNewNav } from "@/lib/new-nav"
 import { LanguagePicker } from "@/components/language-picker"
 import { UserAvatar } from "@/components/user-avatar"
 import { t } from "@/i18n"
@@ -53,6 +55,7 @@ function UserMenu() {
   const signOut = useSignOut()
   const navigate = useNavigate()
   const me = useMe()
+  const newNav = useNewNav()
   if (!getToken()) return null
   const name = me.data?.displayName || me.data?.username || ""
   return (
@@ -76,6 +79,9 @@ function UserMenu() {
         <DropdownMenuItem onClick={() => void navigate({ to: "/settings" })}>
           <Settings /> Settings
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setNewNav(!newNav)}>
+          <LayoutTemplate /> {newNav ? "Use the classic menu" : "Try the new top menu"}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={() => void signOut()}>
           <LogOut /> Sign out
@@ -94,7 +100,54 @@ function ViewerBanner() {
 
 const RAIL_KEY = "gateway-menu-rail"
 
+/** The redesigned shell: a flat top bar with six places and no side menu (opt-in with ?newnav=1 until the redesign is done). */
+function TopBarLayout() {
+  const path = useRouterState({ select: (st) => st.location.pathname })
+  usePageTitle(path)
+  return (
+    <div className="flex min-h-svh flex-col">
+      <ApiProgress />
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById("main")?.focus()
+        }}
+        className="sr-only z-50 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
+      <header className="glass sticky top-0 z-30 border-b bg-background/70">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:gap-6 sm:px-6 lg:px-8">
+          <TopNavBrand />
+          <TopNav className="max-xl:hidden" />
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <LanguagePicker compact />
+            <ThemeToggle className="max-sm:hidden" />
+            <UserMenu />
+          </div>
+        </div>
+        {/* narrow screens: the same six places on a second row that scrolls sideways */}
+        <div className="border-t px-3 xl:hidden">
+          <TopNav />
+        </div>
+      </header>
+      <InternetBanner />
+      <ViewerBanner />
+      <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:p-6 lg:p-8">
+        <motion.div key={path} className="mx-auto max-w-6xl" initial={{ opacity: 0, y: 14, filter: "blur(6px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }} transition={{ duration: 0.42, ease: EASE }}>
+          <Outlet />
+        </motion.div>
+      </main>
+    </div>
+  )
+}
+
 export function Layout() {
+  return useNewNav() ? <TopBarLayout /> : <SideLayout />
+}
+
+function SideLayout() {
   const path = useRouterState({ select: (st) => st.location.pathname })
   const [menu, setMenu] = useState(false)
   // narrow laptop screens start with the icons-only menu until the person chooses
