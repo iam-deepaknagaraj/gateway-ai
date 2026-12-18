@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 export const TOP_NAV = [
   { to: "/routes", label: "Models", also: ["/models"] },
   { to: "/playground", label: "Playground", also: [] },
-  { to: "/providers", label: "Keys", also: ["/accounts"] },
+  { to: "/keys", label: "Keys", also: ["/providers", "/accounts"] },
   { to: "/connect", label: "Agents", also: ["/setup"] },
   { to: "/", label: "Analytics", also: ["/logs", "/usage", "/sessions"] },
   { to: "/settings", label: "Settings", also: ["/profile"] },

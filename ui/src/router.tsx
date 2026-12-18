@@ -9,6 +9,7 @@ import { RoutesPage } from "@/pages/routes"
 import { OpenRouterCallbackPage } from "@/pages/oauth-openrouter"
 
 import { ConnectPage } from "@/pages/connect"
+import { KeysPage } from "@/pages/keys"
 import { LogsPage } from "@/pages/logs"
 import { SessionsPage } from "@/pages/sessions"
 import { UsagePage } from "@/pages/usage"
@@ -33,6 +34,7 @@ const moved = (path: string, to = "/providers", hash = "") =>
 const routeTree = root.addChildren([
   page("/", DashboardPage),
   moved("/my-providers"),
+  page("/keys", KeysPage),
   page("/providers", ProvidersPage),
   page("/models", ModelsPage),
   page("/providers/$id", ProviderDetailPage),
@@ -40,7 +42,6 @@ const routeTree = root.addChildren([
   moved("/accounts/new"),
   page("/accounts/$id", AccountDetailPage),
   page("/routes", RoutesPage),
-  moved("/keys", "/connect", "keys"),
   moved("/ide", "/connect"),
   page("/oauth/openrouter", OpenRouterCallbackPage),
   moved("/routes/auto", "/routes"),
