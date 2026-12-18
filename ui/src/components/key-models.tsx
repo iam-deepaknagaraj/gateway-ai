@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
+import { RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { Spinner } from "@/components/loader"
 import { Badge } from "@/components/ui/badge"
@@ -41,7 +42,8 @@ const ctxLabel = (n: number) => (n >= 1_000_000 ? `${Math.round(n / 100_000) / 1
  */
 export function KeyModels({ accountId, name, onClose }: { accountId: number; name: string; onClose: () => void }) {
   const invalidate = useInvalidate()
-  const q = useQuery({ queryKey: ["account-models", accountId], queryFn: () => api<Models>(`/api/accounts/${accountId}/models`) })
+  const [tries, setTries] = useState(0) // each retry asks the provider again instead of reusing what was found
+  const q = useQuery({ queryKey: ["account-models", accountId, tries], queryFn: () => api<Models>(`/api/accounts/${accountId}/models${tries ? "?refresh=1" : ""}`), retry: false })
   const [everything, setEverything] = useState(false)
   const [off, setOff] = useState<Set<string>>(new Set())
 
@@ -105,7 +107,12 @@ export function KeyModels({ accountId, name, onClose }: { accountId: number; nam
             <Spinner className="size-4 animate-spin" /> Finding the models this key can use…
           </p>
         ) : rows.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">{q.data?.syncError ?? "No models found yet. They will appear on the Models page once the provider lists them."}</p>
+          <div className="space-y-3 py-4">
+            <p className="text-sm text-muted-foreground">{q.error instanceof Error ? q.error.message : (q.data?.syncError ?? "No models found yet. They will appear on the Models page once the provider lists them.")}</p>
+            <Button variant="outline" size="sm" disabled={q.isFetching} onClick={() => setTries(tries + 1)}>
+              {q.isFetching ? <Spinner className="animate-spin" /> : <RefreshCw />} Try again
+            </Button>
+          </div>
         ) : (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
