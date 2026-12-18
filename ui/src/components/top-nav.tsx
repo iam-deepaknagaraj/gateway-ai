@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 const within = (path: string, base: string) => path === base || (base !== "/" && path.startsWith(`${base}/`))
 
 export const TOP_NAV = [
-  { to: "/routes", label: "Models", also: ["/models"] },
+  { to: "/models", label: "Models", also: ["/routes"] },
   { to: "/playground", label: "Playground", also: [] },
   { to: "/keys", label: "Keys", also: ["/accounts"] },
   { to: "/connect", label: "Agents", also: ["/setup"] },

@@ -122,3 +122,7 @@ export type AuditRow = { id: number; ts: string; actor: string; method: string; 
 export type WorkingModel = { providerId: number; providerName: string; name: string; model: string; free: boolean; status: "ok" | "untested"; testMs: number | null; testedAt: string | null; accounts: number; accountIds: number[]; contextWindow: number | null; limits: { rpm?: number; rpd?: number; tpm?: number; tpd?: number; source: string; checked: string; scope: "model" | "account" } | null }
 
 export type TokenParts = { system: number; tools: number; history: number; toolResults: number; latest: number }
+
+export type RankStrategy = "balanced" | "smartest" | "fastest" | "reliable" | "manual"
+export type RankedModel = { providerId: number; providerName: string; model: string; name: string; free: boolean; enabled: boolean; status: "ok" | "untested"; intelligence: number; speed: number; reliability: number; score: number; rank: number }
+export type Ranking = { strategy: RankStrategy; strategies: RankStrategy[]; models: RankedModel[] }

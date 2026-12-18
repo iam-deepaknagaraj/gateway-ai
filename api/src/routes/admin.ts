@@ -30,6 +30,7 @@ import { listSessions, sessionRows } from "../gateway/sessions.js";
 import { replayOn, setReplay, storedRequest } from "../gateway/replay.js";
 import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
+import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, checkAccount, checkAllAccounts, checkState, testAccountModel } from "../gateway/model-check.js";
 import { clearRouteDefaults, collectModels, handleChat, passthrough } from "./v1.js";
@@ -705,6 +706,19 @@ admin.get("/stats", async (c) => {
 admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id)));
 // Every enabled, non-failing model across all providers, with its test status.
 admin.get("/models/working", async (c) => c.json(await workingModels()));
+// one ranked list of models, ordered by the chosen strategy; the "auto" model follows it
+admin.get("/ranking", async (c) => c.json({ strategy: await getRankStrategy(), strategies: RANK_STRATEGIES, models: await rankedModels() }));
+admin.put("/ranking/strategy", zValidator("json", z.object({ strategy: z.enum(RANK_STRATEGIES) })), async (c) => {
+  await setRankStrategy(c.req.valid("json").strategy);
+  await applyRanking();
+  return c.json({ strategy: await getRankStrategy(), models: await rankedModels() });
+});
+admin.put("/ranking/model", zValidator("json", z.object({ providerId: z.number().int(), model: z.string().min(1), enabled: z.boolean() })), async (c) => {
+  const b = c.req.valid("json");
+  await setModelEnabled(b.providerId, b.model, b.enabled);
+  await applyRanking();
+  return c.json({ ok: true });
+});
 // what providers publish about their free tiers, and an update that only runs when asked
 admin.get("/free-limits", (c) => c.json(catalogInfo()));
 admin.post("/free-limits/update", async (c) => c.json(await updateCatalog()));

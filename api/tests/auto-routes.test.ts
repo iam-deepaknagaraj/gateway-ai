@@ -61,7 +61,7 @@ describe("automatic routes", () => {
   it("tests new models and builds a route per use case", async () => {
     await app.request("/api/auto-routes", j(settings, "PUT"));
     await settle();
-    expect((await routesNow()).map((r) => r.alias).sort()).toEqual(["chat", "coding"]);
+    expect((await routesNow()).map((r) => r.alias).filter((a) => a !== "auto").sort()).toEqual(["chat", "coding"]);
     expect((await models("coding"))[0]).toBe("qwen3-coder-32b");
     expect((await route("coding")).auto).toBe(true);
     const v = await view();
@@ -102,7 +102,7 @@ describe("automatic routes", () => {
   it("removes its own route when the use case is unticked, keeping yours", async () => {
     await app.request("/api/auto-routes", j({ ...settings, categories: ["reasoning"] }, "PUT"));
     await settle();
-    expect((await routesNow()).map((r) => r.alias).sort()).toEqual(["coding", "reasoning"]);
+    expect((await routesNow()).map((r) => r.alias).filter((a) => a !== "auto").sort()).toEqual(["coding", "reasoning"]);
   });
 
   it("re-routes one route on demand, even one you edited", async () => {
@@ -183,6 +183,10 @@ describe("Claude apps", () => {
 describe("the auto model through the API", () => {
   it("is listed, answers, stays on one model and records what was sent", async () => {
     failing = new Set();
+    // "Manual" keeps the older behaviour: with no route of its own called auto, the model picks one of your routes by what is asked
+    await app.request("/api/ranking/strategy", j({ strategy: "manual" }, "PUT"));
+    const own = (await routesNow()).find((r) => r.alias === "auto");
+    if (own) await app.request(`/api/routes/${own.id}`, { method: "DELETE" });
     const key = (await (await app.request("/api/keys", j({ name: "auto", allowedModels: ["auto"] }))).json()).key as string;
     const headers = { "content-type": "application/json", authorization: `Bearer ${key}` };
     expect(((await (await app.request("/v1/models", { headers })).json()).data as { id: string }[]).map((m) => m.id)).toEqual(["auto"]);

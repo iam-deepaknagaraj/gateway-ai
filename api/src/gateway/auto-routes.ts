@@ -4,6 +4,7 @@ import { db } from "../db/client.js";
 import { accountModels, accounts, appSettings, providers as providersTable, routes, routeTargets } from "../db/schema.js";
 import { accessAllows } from "../providers/types.js";
 import { checkAccount, checkState } from "./model-check.js";
+import { applyRanking } from "./ranking.js";
 import { CATEGORIES, NON_CHAT, candidatePool, strength, suggestRoutes } from "./route-planner.js";
 
 /**
@@ -144,7 +145,7 @@ export async function rebuildAutoRoutes(force = false): Promise<AutoState> {
   }
   // Use cases that were unticked lose their automatic route (never your own).
   const wanted = new Set(CATEGORIES.filter((c) => cfg.categories.includes(c.id)).map((c) => c.alias));
-  for (const r of all.filter((r) => r.auto && !wanted.has(r.alias))) {
+  for (const r of all.filter((r) => r.auto && r.alias !== "auto" && !wanted.has(r.alias))) {
     await db.delete(routes).where(eq(routes.id, r.id));
     next.removed.push(r.alias);
   }
@@ -226,6 +227,8 @@ export async function autoRoutesTick(force = false, noWait = false) {
     const { builtAt: last, eligible } = await getAutoState();
     // no waiting while there are still no routes to speak of
     if (force || noWait || !last || !eligible || Date.now() - new Date(last).getTime() >= MIN_GAP_MS) await rebuildAutoRoutes(force);
+    // the "auto" model follows the ranked list; a failure here must never stop the pass
+    await applyRanking().catch((e) => console.warn("ranking failed:", e instanceof Error ? e.message : e));
     return true;
   } finally {
     autoStatus.busy = false;

@@ -1,244 +1,142 @@
-import { GatewayLoader } from "@/components/loader"
-import { SectionTabs } from "@/components/section-tabs"
-import { Stagger } from "@/components/motion"
-import { useMemo, useState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CircleCheck, Copy, FlaskConical, Gauge, PowerOff, RefreshCw, Search, X } from "lucide-react"
-import { toast } from "sonner"
-import { api, fmtCompact, onError } from "@/lib/api"
-import type { WorkingModel } from "@/lib/api-types"
-import { useWorkingModels } from "@/lib/queries"
-import { KIND_LABEL, KIND_ORDER, modelKinds, type Kind } from "@/lib/model-kinds"
+import { KeyRound, Search } from "lucide-react"
+import { useState } from "react"
 import { copy, EmptyState, PageHeader } from "@/components/common"
-import { KIND_ICON, KindBadges } from "@/components/kind-badges"
 import { ProviderLogo } from "@/components/provider-logo"
-import { SearchPicker, type PickerOption } from "@/components/search-picker"
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { api, onError } from "@/lib/api"
+import type { RankedModel, Ranking, RankStrategy } from "@/lib/api-types"
+import { useInvalidate } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
-const PAGE = 100
+const STRATEGIES: { id: RankStrategy; label: string; hint: string }[] = [
+  { id: "balanced", label: "Balanced", hint: "Smart, quick and dependable, spread over your providers so one limit cannot stop you." },
+  { id: "smartest", label: "Smartest", hint: "The strongest models first, even if they are slower." },
+  { id: "fastest", label: "Fastest", hint: "The quickest answers first." },
+  { id: "reliable", label: "Most reliable", hint: "The models that fail least, judged on your real requests." },
+  { id: "manual", label: "Manual", hint: "Keep the order the “auto” route has now. Switching models on or off does not reorder it." },
+]
 
-/** "10 requests/min · 100/day · 8K tokens/min" from what the provider publishes. */
-function limitText(l: NonNullable<WorkingModel["limits"]>) {
-  return [l.rpm != null && `${l.rpm}/min`, l.rpd != null && `${l.rpd}/day`, l.tpm != null && `${fmtCompact(l.tpm)} tokens/min`, l.tpd != null && `${fmtCompact(l.tpd)} tokens/day`].filter(Boolean).join(" · ")
-}
-type CatalogInfo = { version: number; updated: string; providers: number }
-type CatalogUpdate = { ok: boolean; changed: boolean; message: string; info: CatalogInfo }
-
-/** What providers publish about their free tiers. Updating it fetches one small file, and only when pressed. */
-function CatalogBar() {
-  const qc = useQueryClient()
-  const info = useQuery({ queryKey: ["free-limits"], queryFn: () => api<CatalogInfo>("/api/free-limits") })
-  const update = useMutation({
-    mutationFn: () => api<CatalogUpdate>("/api/free-limits/update", { method: "POST" }),
-    onSuccess: (r) => {
-      qc.setQueryData(["free-limits"], r.info)
-      if (r.changed) void qc.invalidateQueries({ queryKey: ["working-models"] })
-      if (r.ok) toast.success(r.message)
-      else toast.error(r.message)
-    },
-    onError,
-  })
+function Meter({ value, label }: { value: number; label: string }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border bg-muted/30 px-3 py-2 text-sm">
-      <Gauge className="size-4 text-primary" aria-hidden />
-      <span className="min-w-0 flex-1 text-muted-foreground">
-        Free-tier limits below are the ones providers publish, each linked to its source{info.data ? ` (catalog of ${info.data.updated}, ${info.data.providers} providers)` : ""}. Models without a limit shown are learned from their answers.
+    <div className="w-16 max-sm:hidden" title={`${label}: ${value} out of 100`}>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className="h-full rounded-full bg-primary/70" style={{ width: `${value}%` }} />
+      </div>
+      <span className="sr-only">
+        {label} {value}
       </span>
-      <Button size="sm" variant="outline" disabled={update.isPending} onClick={() => update.mutate()} title="Downloads the newest catalog from the project's repository. Nothing about you is sent.">
-        <RefreshCw className={update.isPending ? "animate-spin" : ""} /> Update catalog
-      </Button>
     </div>
   )
 }
 
-function Chip({ active, onClick, label, count, icon: Icon }: { active: boolean; onClick: () => void; label: string; count: number; icon?: React.ComponentType<{ className?: string }> }) {
+function Row({ m, onToggle }: { m: RankedModel; onToggle: (m: RankedModel, on: boolean) => void }) {
   return (
-    <Button type="button" size="sm" variant={active ? "default" : "outline"} aria-pressed={active} onClick={onClick} className={cn("rounded-full", !active && count === 0 && "opacity-50")}>
-      {Icon && <Icon />}
-      {label} <span className="tabular-nums opacity-90">{count}</span>
-    </Button>
+    <li className={cn("flex items-center gap-3 px-3 py-2.5", !m.enabled && "opacity-55")}>
+      <span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{m.enabled ? m.rank : "–"}</span>
+      <ProviderLogo name={m.providerName} className="size-8" />
+      <div className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium" title={m.name}>
+          {m.model}
+        </span>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {m.providerName}
+          {m.free && <Badge variant="secondary">Free</Badge>}
+          {m.status === "untested" && <Badge variant="outline">Not tested yet</Badge>}
+        </span>
+      </div>
+      <Meter value={m.intelligence} label="Intelligence" />
+      <Meter value={m.speed} label="Speed" />
+      <Meter value={m.reliability} label="Reliability" />
+      <span className="w-9 shrink-0 text-right text-sm font-semibold tabular-nums" title="Overall score for the chosen order">
+        {m.score}
+      </span>
+      <Switch checked={m.enabled} onCheckedChange={(v) => onToggle(m, v)} aria-label={`Use ${m.name}`} />
+    </li>
   )
 }
 
-/** Every model the gateway can serve right now, across all providers: switched on and not failing. */
+/** One ranked list of everything that works. The “auto” model uses it from the top down. */
 export function ModelsPage() {
-  const qc = useQueryClient()
-  const list = useWorkingModels()
+  const invalidate = useInvalidate()
   const [q, setQ] = useState("")
-  const [status, setStatus] = useState<"all" | "ok" | "untested">("all")
-  const [price, setPrice] = useState<"all" | "free" | "paid">("all")
-  const [kind, setKind] = useState<Kind | "all">("all")
-  const [provider, setProvider] = useState("all")
-  const [limit, setLimit] = useState(PAGE)
-
-  const all = list.data ?? []
-  const needle = q.trim().toLowerCase()
-  const base = useMemo(() => all.filter((m) => (provider === "all" || String(m.providerId) === provider) && (!needle || m.name.toLowerCase().includes(needle))), [all, provider, needle])
-  const pass = (m: WorkingModel, skip?: "status" | "price" | "kind") =>
-    (skip === "status" || status === "all" || m.status === status) && (skip === "price" || price === "all" || (price === "free") === m.free) && (skip === "kind" || kind === "all" || modelKinds(m.model).includes(kind))
-  const shown = base.filter((m) => pass(m))
-  const count = (f: (m: WorkingModel) => boolean, skip: "status" | "price" | "kind") => base.filter((m) => pass(m, skip) && f(m)).length
-
-  const providers = useMemo(() => {
-    const seen = new Map<number, { name: string; n: number }>()
-    for (const m of all) seen.set(m.providerId, { name: m.providerName, n: (seen.get(m.providerId)?.n ?? 0) + 1 })
-    return [...seen.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name))
-  }, [all])
-  const providerOptions: PickerOption[] = [{ value: "all", label: "All providers", hint: `${all.length} models` }, ...providers.map(([id, p]) => ({ value: String(id), label: p.name, hint: `${p.n} model${p.n === 1 ? "" : "s"}`, logo: p.name }))]
-
-  const off = useMutation({
-    mutationFn: async (m: WorkingModel) => {
-      for (const id of m.accountIds) await api(`/api/accounts/${id}/models`, { method: "PATCH", json: { models: [m.model], enabled: false } })
-    },
-    onSuccess: (_, m) => {
-      toast.success(`${m.name} switched off`)
-      void qc.invalidateQueries({ queryKey: ["working-models"] })
-      void qc.invalidateQueries({ queryKey: ["models"] })
-      void qc.invalidateQueries({ queryKey: ["account-models"] })
-    },
+  const ranking = useQuery({ queryKey: ["ranking"], queryFn: () => api<Ranking>("/api/ranking"), refetchInterval: 10_000 })
+  const done = () => {
+    invalidate("ranking", "routes", "models", "working-models")
+  }
+  const setStrategy = useMutation({ mutationFn: (strategy: RankStrategy) => api("/api/ranking/strategy", { method: "PUT", json: { strategy } }), onSuccess: done, onError })
+  const toggle = useMutation({
+    mutationFn: (v: { m: RankedModel; on: boolean }) => api("/api/ranking/model", { method: "PUT", json: { providerId: v.m.providerId, model: v.m.model, enabled: v.on } }),
+    onSuccess: done,
     onError,
   })
 
-  const tested = all.filter((m) => m.status === "ok").length
-  const filtered = status !== "all" || price !== "all" || kind !== "all" || provider !== "all" || !!q
-  const reset = () => {
-    setStatus("all")
-    setPrice("all")
-    setKind("all")
-    setProvider("all")
-    setQ("")
-    setLimit(PAGE)
-  }
+  const data = ranking.data
+  const needle = q.trim().toLowerCase()
+  const shown = (data?.models ?? []).filter((m) => !needle || m.name.toLowerCase().includes(needle))
+  const on = (data?.models ?? []).filter((m) => m.enabled && m.status === "ok").length
+  const current = STRATEGIES.find((s) => s.id === data?.strategy)
 
   return (
     <>
-      <SectionTabs section="providers" />
-      <PageHeader title="Models" description="Every model the gateway can serve right now: switched on, not failing, and allowed by its account's free/paid setting. Call one as Provider/model.">
-        <Button variant="outline" disabled={list.isFetching} onClick={() => void list.refetch()}>
-          <RefreshCw className={list.isFetching ? "animate-spin" : ""} /> Refresh
-        </Button>
-      </PageHeader>
-
-      {list.isPending ? (
-        <GatewayLoader />
-      ) : all.length === 0 ? (
-        <EmptyState title="No working models yet" hint="Connect a provider and switch some models on. Models that fail a test are left out.">
-          <Link to="/providers" className={buttonVariants({ variant: "outline" })}>
-            Browse providers
+      <PageHeader title="Models" description="Everything your keys can run, best first. Send the model name auto and the gateway uses this list from the top, moving down when one is busy or fails." />
+      {data && data.models.length === 0 ? (
+        <EmptyState title="No models yet" hint="Add a key and the models it unlocks appear here, ranked.">
+          <Link to="/keys" className={buttonVariants()}>
+            <KeyRound /> Add a key
           </Link>
         </EmptyState>
       ) : (
         <>
-          <CatalogBar />
-          <Stagger each className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { label: "Working models", value: all.length },
-              { label: "Tested OK", value: tested },
-              { label: "Not tested yet", value: all.length - tested },
-              { label: "Free models", value: all.filter((m) => m.free).length },
-            ].map((s) => (
-              <Card key={s.label} size="sm">
-                <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">{s.value}</div>
-                  <div className="text-xs text-muted-foreground">{s.label}</div>
-                </CardContent>
-              </Card>
-            ))}
-          </Stagger>
-
-          <div className="mb-4 flex flex-col gap-3 border-b bg-background/90 pb-4 backdrop-blur lg:sticky lg:top-0 lg:z-20">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input aria-label="Search models" placeholder={`Search ${all.length} models`} className="h-9 pl-9" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE) }} />
-              </div>
-              <div className="sm:w-64">
-                <SearchPicker options={providerOptions} value={provider} onChange={(v) => { setProvider(v); setLimit(PAGE) }} title="Provider" description="Show models from one provider" />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Chip active={status === "all"} onClick={() => setStatus("all")} label="Any status" count={count(() => true, "status")} />
-              <Chip active={status === "ok"} onClick={() => setStatus("ok")} icon={CircleCheck} label="Tested OK" count={count((m) => m.status === "ok", "status")} />
-              <Chip active={status === "untested"} onClick={() => setStatus("untested")} icon={FlaskConical} label="Not tested" count={count((m) => m.status === "untested", "status")} />
-              <span className="mx-1 h-5 w-px bg-border" />
-              <Chip active={price === "all"} onClick={() => setPrice("all")} label="Free + paid" count={count(() => true, "price")} />
-              <Chip active={price === "free"} onClick={() => setPrice("free")} label="Free" count={count((m) => m.free, "price")} />
-              <Chip active={price === "paid"} onClick={() => setPrice("paid")} label="Paid" count={count((m) => !m.free, "price")} />
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Chip active={kind === "all"} onClick={() => setKind("all")} label="All kinds" count={count(() => true, "kind")} />
-              {KIND_ORDER.map((k) => ({ k, n: count((m) => modelKinds(m.model).includes(k), "kind") }))
-                .filter(({ k, n }) => n > 0 || kind === k)
-                .map(({ k, n }) => (
-                  <Chip key={k} active={kind === k} onClick={() => setKind(k)} icon={KIND_ICON[k]} label={KIND_LABEL[k]} count={n} />
+          <div className="mb-3 flex flex-wrap items-center gap-3">
+            <Tabs value={data?.strategy ?? "balanced"} onValueChange={(v) => setStrategy.mutate(v as RankStrategy)}>
+              <TabsList>
+                {STRATEGIES.map((s) => (
+                  <TabsTrigger key={s.id} value={s.id} disabled={setStrategy.isPending}>
+                    {s.label}
+                  </TabsTrigger>
                 ))}
-              <span className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
-                <span className="tabular-nums">{shown.length} shown</span>
-                {filtered && (
-                  <Button variant="ghost" size="sm" onClick={reset}>
-                    <X /> Clear filters
-                  </Button>
-                )}
-              </span>
+              </TabsList>
+            </Tabs>
+            <div className="relative ml-auto w-full sm:w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models" className="pl-9" aria-label="Search models" />
             </div>
           </div>
+          <p className="mb-3 text-sm text-muted-foreground">
+            {current?.hint} <span className="tabular-nums">{on}</span> {on === 1 ? "model is" : "models are"} ready to use.{" "}
 
-          {shown.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No models match these filters.</p>
-          ) : (
-            <Card>
-              <CardContent className="px-0">
-                <ul className="divide-y">
-                  {shown.slice(0, limit).map((m) => (
-                    <li key={`${m.providerId}:${m.model}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2">
-                      <Link to="/providers/$id" params={{ id: String(m.providerId) }} className="flex w-40 shrink-0 items-center gap-2 text-sm font-medium hover:underline" title={`Open ${m.providerName}`}>
-                        <ProviderLogo name={m.providerName} className="size-6" />
-                        <span className="truncate">{m.providerName}</span>
-                      </Link>
-                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                        <code className="min-w-0 truncate text-xs" title={m.name}>
-                          {m.model}
-                        </code>
-                        <Badge variant={m.free ? "secondary" : "outline"}>{m.free ? "Free" : "Paid"}</Badge>
-                        <KindBadges id={m.model} className="hidden md:flex" />
-                        {m.contextWindow != null && m.contextWindow > 0 && <Badge variant="outline">{fmtCompact(m.contextWindow)} context</Badge>}
-                        {m.limits && (
-                          <a href={m.limits.source} target="_blank" rel="noreferrer" title={`${m.limits.scope === "account" ? "Limit for the whole account. " : ""}Published by the provider, checked ${m.limits.checked}. Open the source.`}>
-                            <Badge variant="secondary" className="gap-1">
-                              <Gauge className="size-3" /> {limitText(m.limits)}
-                            </Badge>
-                          </a>
-                        )}
-                      </span>
-                      {m.accounts > 1 && <span className="text-xs text-muted-foreground">{m.accounts} accounts</span>}
-                      <span className={cn("flex w-24 items-center gap-1 text-xs", m.status === "ok" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-400")} title={m.testedAt ? `Tested ${new Date(m.testedAt).toLocaleString()}` : "Switched on, but not tested yet"}>
-                        {m.status === "ok" ? <CircleCheck className="size-3.5" /> : <FlaskConical className="size-3.5" />}
-                        {m.status === "ok" ? `OK${m.testMs ? ` · ${m.testMs} ms` : ""}` : "Untested"}
-                      </span>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Copy ${m.name}`} title={`Copy ${m.name}`} onClick={() => copy(m.name, "Model name copied")}>
-                        <Copy />
-                      </Button>
-                      <Button variant="ghost" size="icon-sm" aria-label={`Switch off ${m.name}`} title="Switch this model off" disabled={off.isPending} onClick={() => off.mutate(m)}>
-                        <PowerOff />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-                {shown.length > limit && (
-                  <div className="flex justify-center border-t p-3">
-                    <Button variant="outline" onClick={() => setLimit((l) => l + PAGE)}>
-                      Show {Math.min(PAGE, shown.length - limit)} more ({shown.length - limit} left)
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          </p>
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Model name for your apps:</span>
+            <Badge variant="outline" className="cursor-pointer font-mono" onClick={() => void copy("auto", "Copied auto")}>
+              auto
+            </Badge>
+          </div>
+          <div className="flex items-center gap-3 px-3 pb-1 text-[11px] tracking-wide text-muted-foreground uppercase max-sm:hidden" aria-hidden>
+            <span className="w-6" />
+            <span className="size-8" />
+            <span className="flex-1">Model</span>
+            <span className="w-16">Smart</span>
+            <span className="w-16">Speed</span>
+            <span className="w-16">Reliable</span>
+            <span className="w-9 text-right">Score</span>
+            <span className="w-8" />
+          </div>
+          <ul className="divide-y overflow-hidden rounded-xl border bg-card/60">
+            {shown.map((m) => (
+              <Row key={m.name} m={m} onToggle={(model, v) => toggle.mutate({ m: model, on: v })} />
+            ))}
+            {ranking.isSuccess && shown.length === 0 && <li className="px-3 py-8 text-center text-sm text-muted-foreground">No model matches “{q}”.</li>}
+          </ul>
+          <p className="mt-4 text-xs text-muted-foreground">
+            Want your own named fallback list, like coding or fast? <Link to="/routes" className="underline underline-offset-4">Open custom routes</Link>.
+          </p>
         </>
       )}
     </>
