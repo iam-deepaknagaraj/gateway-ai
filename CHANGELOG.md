@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.0.13 (2026-12-18)
+
+- Do not fetch every provider's catalogue when listing models for a route-only key
+
 ## 1.0.12 (2026-12-17)
 
 - Fix automatic routes crashing when a provider is deleted mid-rebuild
