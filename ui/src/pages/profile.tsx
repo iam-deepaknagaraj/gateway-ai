@@ -6,7 +6,6 @@ import { z } from "zod"
 import { toast } from "sonner"
 import { CalendarDays, Laptop, LogOut, Save, ShieldCheck, Smartphone } from "lucide-react"
 import { TextField } from "@/components/form-fields"
-import { LanguagePicker } from "@/components/language-picker"
 import { GatewayLoader } from "@/components/loader"
 import { Stagger } from "@/components/motion"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -155,20 +154,13 @@ function Preferences() {
         <CardTitle>Preferences</CardTitle>
         <CardDescription>Remembered in this browser.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col divide-y">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+      <CardContent>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-medium">Theme</div>
             <div className="text-xs text-muted-foreground">Light, dark, or the same as your computer.</div>
           </div>
           <ThemeToggle />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-          <div>
-            <div className="text-sm font-medium">Language</div>
-            <div className="text-xs text-muted-foreground">The page reloads in the language you pick.</div>
-          </div>
-          <LanguagePicker className="w-40" />
         </div>
       </CardContent>
     </Card>

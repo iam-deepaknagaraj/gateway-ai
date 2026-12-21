@@ -14,8 +14,8 @@ and moves to another model by itself when one is busy.
 [![Release](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml/badge.svg)](https://github.com/iam-deepaknagaraj/gateway-ai/actions/workflows/release.yml)
 [![Docker](https://img.shields.io/docker/v/thedeepaknagaraj/gateway-ai?label=docker&color=2496ed&sort=semver)](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
-![Providers](https://img.shields.io/badge/providers-109-f94ba8)
-![Tests](https://img.shields.io/badge/tests-282%20passing-2ea44f)
+![Providers](https://img.shields.io/badge/providers-185-f94ba8)
+![Tests](https://img.shields.io/badge/tests-637%20passing-2ea44f)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Quick start](#quick-start) • [Features](#features) • [Screenshots](#screenshots) • [Guide](docs/GUIDE.md) • [Changelog](CHANGELOG.md)<br>
@@ -69,8 +69,8 @@ Your providers, keys and database are kept in `~/.gateway-ai` (change with `GATE
 | Step | What you do |
 |---|---|
 | 1 | Create your admin account on the first screen |
-| 2 | **Providers → Add a provider**: pick one and paste its key (some need none) |
-| 3 | **Connect**: pick your editor or app and create a gateway key |
+| 2 | **Keys → Add key**: pick a provider and paste its key. Providers that need no key are already added |
+| 3 | **Agents**: create a gateway key and pick your editor or app |
 | 4 | Point the tool at `http://localhost:3000/v1` |
 
 ```bash
@@ -131,7 +131,7 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 
 | Feature | What it does |
 |---|---|
-| 158 provider presets | 64 with a free tier and 19 that need no key (including local runners), plus any custom OpenAI-compatible address |
+| 185 provider presets | 84 with a free tier and 19 that need no key (including local runners), plus any custom OpenAI-compatible address. **Add key** lists 32 of them (29 with a free tier), and 6 that need no key are added for you |
 | Model checks | Lists and tests each account's models, and switches off what does not work |
 | API styles | OpenAI (chat, responses, embeddings, images, audio), Anthropic Messages, Gemini, Ollama |
 | Editor setup | Copy-ready settings for Cursor, Cline, Continue, Zed, Copilot Chat and more |
@@ -185,22 +185,22 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 
 ## Screenshots
 
-| Providers | Connect |
+| Keys | Agents |
 |---|---|
-| <img src="docs/screenshots/providers.webp" alt="Provider catalog" width="420"> | <img src="docs/screenshots/connect.webp" alt="Connect an editor or app" width="420"> |
+| <img src="docs/screenshots/providers.webp" alt="Keys page with the providers that need no key" width="420"> | <img src="docs/screenshots/connect.webp" alt="Setup guides on the Agents page" width="420"> |
 
-| Dashboard (dark) | Dashboard (light) |
+| Models (dark) | Models (light) |
 |---|---|
-| <img src="docs/screenshots/dashboard.webp" alt="Dashboard in dark" width="420"> | <img src="docs/screenshots/dashboard-light.webp" alt="Dashboard in light" width="420"> |
+| <img src="docs/screenshots/dashboard.webp" alt="Models page in dark" width="420"> | <img src="docs/screenshots/dashboard-light.webp" alt="Models page in light" width="420"> |
 
 <details>
-<summary><b>More screenshots: phone and profile</b></summary>
+<summary><b>More screenshots: phone and account</b></summary>
 
-| Sign in | Dashboard | Menu |
+| Sign in | Models | Menu |
 |---|---|---|
-| <img src="docs/screenshots/phone-sign-in.webp" alt="Sign in on a phone" width="240"> | <img src="docs/screenshots/phone-dashboard.webp" alt="Dashboard on a phone" width="240"> | <img src="docs/screenshots/phone-menu.webp" alt="Menu on a phone" width="240"> |
+| <img src="docs/screenshots/phone-sign-in.webp" alt="Sign in on a phone" width="240"> | <img src="docs/screenshots/phone-dashboard.webp" alt="Models on a phone" width="240"> | <img src="docs/screenshots/phone-menu.webp" alt="Menu on a phone" width="240"> |
 
-<img src="docs/screenshots/profile.webp" alt="Profile page" width="800">
+<img src="docs/screenshots/profile.webp" alt="Account settings" width="800">
 
 </details>
 
