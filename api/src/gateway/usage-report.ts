@@ -26,9 +26,11 @@ export async function usageReport(days: number, tz: number) {
 
   const part = (key: string) => num(sql`sum((${usageLogs.tokenParts}->>${sql.raw(`'${key}'`)})::float8)`);
   const tech = (k: string) => num(sql`sum((${usageLogs.savings}->>${sql.raw(`'${k}'`)})::float8)`);
-  const saveSums = { tokens: num(sql`sum(${usageLogs.savedTokens})`), usd: num(sql`sum(${usageLogs.savedUsd})`), toolOutput: tech("toolOutput"), tools: tech("tools"), repeats: tech("repeats"), cache: tech("cache"), cacheHits: num(sql`count(*) filter (where ${usageLogs.picked} = 'from cache')`) };
+  const saveSums = { tokens: num(sql`sum(${usageLogs.savedTokens})`), usd: num(sql`sum(${usageLogs.savedUsd})`), toolOutput: tech("toolOutput"), tools: tech("tools"), repeats: tech("repeats"), compression: tech("compression"), cache: tech("cache"), cacheHits: num(sql`count(*) filter (where ${usageLogs.picked} = 'from cache')`) };
   const ok = sql`${usageLogs.status} between 200 and 299`;
-  const speedSums = { n: num(sql`count(*)`), ttft: sql<number | null>`avg(${usageLogs.ttftMs})::float`, total: sql<number | null>`avg(${usageLogs.latencyMs})::float`, streamed: num(sql`count(${usageLogs.ttftMs})`) };
+  // half of the answers were quicker than p50, 95 in 100 quicker than p95 (empty values are skipped)
+  const pct = (column: typeof usageLogs.ttftMs | typeof usageLogs.latencyMs, at: number) => sql<number | null>`percentile_cont(${sql.raw(String(at))}) within group (order by ${column})::float`;
+  const speedSums = { ttft50: pct(usageLogs.ttftMs, 0.5), ttft95: pct(usageLogs.ttftMs, 0.95), total50: pct(usageLogs.latencyMs, 0.5), total95: pct(usageLogs.latencyMs, 0.95), n: num(sql`count(*)`), ttft: sql<number | null>`avg(${usageLogs.ttftMs})::float`, total: sql<number | null>`avg(${usageLogs.latencyMs})::float`, streamed: num(sql`count(${usageLogs.ttftMs})`) };
   const [[parts], [totals], series, models, byAccount, byKey, key24h, acc24h, acc1h, accs, provs, keys, spend, [saved], savedByKey, savedSeries, [speedAll], speedByModel] = await Promise.all([
     db
       .select({ requests: num(sql`count(${usageLogs.tokenParts})`), system: part("system"), tools: part("tools"), history: part("history"), toolResults: part("toolResults"), latest: part("latest"), saved: num(sql`sum(${usageLogs.savedTokens})`) })
@@ -78,7 +80,7 @@ export async function usageReport(days: number, tz: number) {
       ...saved,
       sent: totals.tokensIn,
       series: savedSeries,
-      keys: keys.map((k) => ({ id: k.id, name: k.name, ...(savedByKey.find((r) => r.id === k.id) ?? { tokens: 0, usd: 0, toolOutput: 0, tools: 0, repeats: 0, cache: 0, cacheHits: 0, requests: 0, tokensIn: 0 }) })).filter((k) => k.tokens > 0),
+      keys: keys.map((k) => ({ id: k.id, name: k.name, ...(savedByKey.find((r) => r.id === k.id) ?? { tokens: 0, usd: 0, toolOutput: 0, tools: 0, repeats: 0, compression: 0, cache: 0, cacheHits: 0, requests: 0, tokensIn: 0 }) })).filter((k) => k.tokens > 0),
     },
     series,
     models: models.map((m) => {

@@ -1,3 +1,5 @@
+import { features } from "./routes/admin-features.js";
+import { quality } from "./routes/admin-quality.js";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -11,6 +13,8 @@ import { mcp } from "./routes/mcp.js";
 import { gemini, ollama } from "./routes/compat-apis.js";
 import { authRoutes, userRoutes } from "./routes/auth.js";
 import { v1 } from "./routes/v1.js";
+import { docs } from "./routes/docs.js";
+import { serverLog } from "./lib/server-log.js";
 
 const MAX_BODY = 25 * 1024 * 1024; // room for base64 images
 
@@ -51,6 +55,7 @@ app.use("/api/*", ipGuard("adminAllowIps"), auditTrail, adminAuth);
 app.get("/health", (c) => c.json({ ok: true, name: "ai-routes", version: VERSION }));
 app.post("/mcp", ipGuard("gatewayAllowIps"), mcp);
 app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405)); // no server-sent stream or session to end
+app.route("/v1", docs); // /v1/docs and /v1/openapi.json need no key, so they sit before the key check of the rest
 app.route("/v1", v1);
 for (const path of ["/v1beta/*", "/ollama/*"]) app.use(path, bodyLimit({ maxSize: MAX_BODY }), ipGuard("gatewayAllowIps"));
 app.route("/v1beta", gemini);
@@ -58,9 +63,12 @@ app.route("/ollama", ollama);
 app.route("/api/auth", authRoutes);
 app.route("/api/users", userRoutes);
 app.route("/api", admin);
+app.route("/api", quality);
+app.route("/api", features);
 
 app.onError((err, c) => {
   console.error(`[error] ${c.req.method} ${c.req.path.replace(/ar-[A-Za-z0-9_-]+/, "ar-***")}:`, err); // a key may be in the path
+  void serverLog({ level: "error", source: "http", event: "unhandled", message: `${c.req.method} ${c.req.path} failed: ${err instanceof Error ? err.message : String(err)}` });
   return c.json({ error: { message: "Internal server error", type: "server_error" } }, 500);
 });
 app.notFound((c) => c.json({ error: { message: `Not found: ${c.req.method} ${c.req.path}`, type: "invalid_request_error" } }, 404));

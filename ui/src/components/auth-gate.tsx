@@ -16,7 +16,6 @@ import { TextField } from "@/components/form-fields"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { LanguagePicker } from "@/components/language-picker"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 const username = z
   .string()
@@ -35,46 +34,54 @@ const POINTS = [
   { icon: ShieldCheck, text: "Provider keys stored encrypted on your computer" },
 ]
 
-/** The sign-in pages: the gate across the top, and what you came to do underneath it. */
+/** The sign-in pages: what Gateway is on one side, what you came to do on the other. */
 function AuthShell({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   useEffect(() => {
     document.title = "Gateway"
   }, [])
   return (
-    <div className="flex min-h-svh flex-col overflow-x-hidden">
-      <div className="flex justify-end gap-2 p-4">
-        <LanguagePicker />
-        <ThemeToggle />
-      </div>
-      <main className="flex flex-1 flex-col items-center justify-center pb-10">
-        <GateScene className="h-28 sm:h-40" />
-        <Stagger className="flex w-full max-w-sm flex-col items-center px-4">
-          <StaggerItem className="mt-5 mb-6 text-center">
-            <p className="text-3xl font-semibold tracking-tight">Gateway</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              <span>One address.</span> <span className="text-brand font-medium">Every model you have.</span>
-            </p>
-          </StaggerItem>
-          <StaggerItem className="w-full">
-            <Card className="glass bg-card/80 shadow-xl [--card-spacing:--spacing(6)]">
-              <CardHeader>
-                <CardTitle className="text-xl font-semibold">{title}</CardTitle>
-                <CardDescription>{description}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-4">{children}</CardContent>
-            </Card>
-          </StaggerItem>
-        </Stagger>
-        <Stagger className="mt-6 flex max-w-3xl flex-wrap justify-center gap-x-6 gap-y-2 px-4 text-xs text-muted-foreground">
-          {POINTS.map(({ icon: Icon, text }) => (
-            <StaggerItem key={text} className="flex items-center gap-2">
-              <Icon aria-hidden className="size-3.5 shrink-0 text-primary" />
-              <span>{text}</span>
+    <div className="grid min-h-svh overflow-x-hidden lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <aside className="hidden flex-col justify-between gap-8 border-r bg-muted/40 p-10 lg:flex">
+        <p className="text-lg font-semibold tracking-tight">Gateway</p>
+        <div>
+          <h1 className="text-4xl leading-tight font-semibold tracking-tight">
+            One address.
+            <br />
+            <span className="text-brand">Every model you have.</span>
+          </h1>
+          <GateScene className="my-8 h-40" />
+          <ul className="divide-y border bg-card">
+            {POINTS.map(({ icon: Icon, text }) => (
+              <li key={text} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <Icon aria-hidden className="size-4 shrink-0 text-primary" />
+                <span>{text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">{`v${__APP_VERSION__}`}</p>
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <div className="flex items-center justify-between gap-2 p-4">
+          <p className="font-semibold tracking-tight lg:invisible">Gateway</p>
+          <div className="flex gap-2">
+            <LanguagePicker />
+            <ThemeToggle />
+          </div>
+        </div>
+        <main className="flex flex-1 flex-col items-center justify-center px-4 pb-16">
+          <Stagger className="w-full max-w-sm">
+            <StaggerItem>
+              <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
+              <p className="mt-1 mb-6 text-sm text-muted-foreground">{description}</p>
             </StaggerItem>
-          ))}
-        </Stagger>
-        <p className="mt-4 font-mono text-[11px] text-muted-foreground/70 tabular-nums">{`v${__APP_VERSION__}`}</p>
-      </main>
+            <StaggerItem>
+              <div className="flex flex-col gap-4 border bg-card p-6">{children}</div>
+            </StaggerItem>
+          </Stagger>
+        </main>
+      </div>
     </div>
   )
 }

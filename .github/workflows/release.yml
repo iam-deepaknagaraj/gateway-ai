@@ -41,7 +41,6 @@ jobs:
         run: |
           npm ci
           npm run lint
-          npm run i18n:missing
       - name: One version number everywhere
         run: node scripts/version.mjs
       - name: Build the package, install it, start it and stop it

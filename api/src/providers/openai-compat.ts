@@ -1,3 +1,4 @@
+import { egressFetch } from "../lib/egress.js";
 import { authHeaders, fetchModelIds, fetchModelInfos, trimUrl, UpstreamError, type Adapter } from "./types.js";
 
 /** Any OpenAI-compatible API (OpenAI, Groq, OpenRouter, Cerebras, Mistral, Gemini's compat endpoint, Ollama…). */
@@ -47,7 +48,7 @@ export function openaiCompat(type = "openai-compat", requiresKey = true, anonymo
     requiresKey,
     chat: ({ baseUrl, apiKey, auth, model, body, signal }) => {
       const clean = { ...body, ...cleanImages(body) };
-      return fetch(`${trimUrl(baseUrl)}/chat/completions`, {
+      return egressFetch(`${trimUrl(baseUrl)}/chat/completions`, {
         method: "POST",
         headers: headers(apiKey, auth),
         body: JSON.stringify({ ...clean, ...signToolCalls(baseUrl, clean.messages), model }),
@@ -57,7 +58,7 @@ export function openaiCompat(type = "openai-compat", requiresKey = true, anonymo
     post: (path, { baseUrl, apiKey, auth, body, signal }) => {
       const h = headers(apiKey, auth);
       if (typeof body !== "string") delete h["content-type"]; // multipart: fetch sets the boundary itself
-      return fetch(postUrl(baseUrl, path), { method: "POST", headers: h, body, signal });
+      return egressFetch(postUrl(baseUrl, path), { method: "POST", headers: h, body, signal });
     },
     listModels: (baseUrl, apiKey, auth) => fetchModelIds(baseUrl, headers(apiKey, auth)),
     listModelInfo: (baseUrl, apiKey, auth) => fetchModelInfos(baseUrl, headers(apiKey, auth)),
@@ -90,7 +91,7 @@ export function cloudflareAig(): Adapter {
   return {
     ...base,
     chat: ({ baseUrl, apiKey, model, body, signal }) =>
-      fetch(`${trimUrl(baseUrl)}/chat/completions`, { method: "POST", headers: withAuth(apiKey), body: JSON.stringify({ ...body, model }), signal }),
+      egressFetch(`${trimUrl(baseUrl)}/chat/completions`, { method: "POST", headers: withAuth(apiKey), body: JSON.stringify({ ...body, model }), signal }),
     listModels: async (baseUrl, apiKey) => (await cloudflareAig().listModelInfo(baseUrl, apiKey)).map((m) => m.id),
     listModelInfo: async (baseUrl, apiKey) => {
       try {

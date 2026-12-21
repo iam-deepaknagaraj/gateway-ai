@@ -1,20 +1,24 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { ChevronRight, Eye, FlaskConical, KeyRound, Search, TriangleAlert, Wrench } from "lucide-react"
-import { useState } from "react"
+import { Link, useNavigate, useParams } from "@tanstack/react-router"
+import { ChevronRight, Copy, FlaskConical, KeyRound, Search, TriangleAlert } from "lucide-react"
+import { useEffect, useState } from "react"
 import { copy, EmptyState, PageHeader } from "@/components/common"
+import { ChainsCard } from "@/components/chains-card"
+import { GroupsCard } from "@/components/groups-card"
+import { DecisionTab, FusionTab, SearchTab } from "@/components/models-extras"
 import { GetStarted } from "@/components/get-started"
 import { Spinner } from "@/components/loader"
+import { ModelTable } from "@/components/model-table"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, onError } from "@/lib/api"
 import type { RankedModel, Ranking, RankStrategy, WorkingModel } from "@/lib/api-types"
 import { modelKinds, type Kind } from "@/lib/model-kinds"
-import { ctxLabel, niceName } from "@/lib/model-name"
+import { niceName } from "@/lib/model-name"
 import { useAccounts, useInvalidate } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
@@ -23,8 +27,48 @@ const STRATEGIES: { id: RankStrategy; label: string; hint: string; weights: stri
   { id: "smartest", label: "Smartest", hint: "The strongest models first, even if they are slower.", weights: "intelligence 75% · speed 5% · reliability 20%" },
   { id: "fastest", label: "Fastest", hint: "The quickest answers first.", weights: "intelligence 10% · speed 75% · reliability 15%" },
   { id: "reliable", label: "Most reliable", hint: "The models that fail least, judged on your real requests.", weights: "intelligence 10% · speed 10% · reliability 80%" },
+  { id: "custom", label: "Custom", hint: "Your own mix of reliability, speed and intelligence. Set the three numbers below.", weights: "your weights" },
   { id: "manual", label: "Manual", hint: "Keep the order the “auto” model has now. Switching models on or off does not reorder it.", weights: "order is yours" },
 ]
+
+type Weights = { reliability: number; speed: number; intelligence: number }
+
+/** Three numbers for the Custom strategy. They are used as shares of their total, so 2/1/1 and 50/25/25 mean the same. */
+function CustomWeights({ onSaved }: { onSaved: () => void }) {
+  const q = useQuery({ queryKey: ["routing-settings"], queryFn: () => api<{ settings: { customWeights: Weights } }>("/api/routing-settings") })
+  const [w, setW] = useState<Record<keyof Weights, string>>({ reliability: "", speed: "", intelligence: "" })
+  const saved = q.data?.settings.customWeights
+  useEffect(() => {
+    if (saved) setW({ reliability: String(Math.round(saved.reliability)), speed: String(Math.round(saved.speed)), intelligence: String(Math.round(saved.intelligence)) })
+  }, [saved])
+  const nums = [w.reliability, w.speed, w.intelligence].map(Number)
+  const ok = nums.every((n) => Number.isFinite(n) && n >= 0) && nums.some((n) => n > 0) && w.reliability !== "" && w.speed !== "" && w.intelligence !== ""
+  const total = nums.reduce((a, b) => a + b, 0)
+  const save = useMutation({
+    mutationFn: async () => {
+      await api("/api/routing-settings", { method: "PUT", json: { customWeights: { reliability: nums[0], speed: nums[1], intelligence: nums[2] } } })
+      await api("/api/ranking/strategy", { method: "PUT", json: { strategy: "custom" } }) // rank again with the new numbers
+    },
+    onSuccess: onSaved,
+    onError,
+  })
+  return (
+    <div className="mt-3 flex flex-wrap items-end gap-3">
+      {(["reliability", "speed", "intelligence"] as const).map((k) => (
+        <div key={k} className="grid gap-1">
+          <Label htmlFor={`cw-${k}`} className="text-xs capitalize">
+            {k}
+            {ok && total > 0 ? ` · ${Math.round((Number(w[k]) / total) * 100)}%` : ""}
+          </Label>
+          <Input id={`cw-${k}`} type="number" min={0} max={100} value={w[k]} onChange={(e) => setW({ ...w, [k]: e.target.value })} className="w-24" />
+        </div>
+      ))}
+      <Button size="sm" disabled={!ok || save.isPending} onClick={() => save.mutate()}>
+        Save weights
+      </Button>
+    </div>
+  )
+}
 
 const CONTEXT = [
   { id: 0, label: "Any context" },
@@ -33,64 +77,11 @@ const CONTEXT = [
   { id: 1_000_000, label: "1M+" },
 ]
 
-const COLUMNS = "grid-cols-[2rem_minmax(0,1fr)_3rem] md:grid-cols-[2rem_minmax(0,1fr)_7rem_7rem_7rem_3.5rem_3rem]"
-
-function Meter({ value, label, tone }: { value: number; label: string; tone: string }) {
-  return (
-    <div className="flex items-center gap-2 max-md:hidden" title={`${label}: ${value} out of 100`}>
-      <div className="h-1.5 w-14 overflow-hidden rounded-full bg-muted">
-        <div className={cn("h-full rounded-full", tone)} style={{ width: `${value}%` }} />
-      </div>
-      <span className="w-6 text-xs text-muted-foreground tabular-nums">{value}</span>
-    </div>
-  )
-}
-
-function Row({ m, onToggle }: { m: RankedModel; onToggle: (m: RankedModel, on: boolean) => void }) {
-  return (
-    <li className={cn("grid items-center gap-3 px-4 py-3", COLUMNS, !m.enabled && "opacity-55")}>
-      <span className="text-right text-xs text-muted-foreground tabular-nums">{m.enabled ? m.rank : "–"}</span>
-      <div className="flex min-w-0 items-center gap-3">
-        <ProviderLogo name={m.providerName} className="size-8 shrink-0" />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate text-sm font-semibold" title={m.name}>
-              {niceName(m.model)}
-            </span>
-            <span className="text-xs text-muted-foreground">{m.providerName}</span>
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
-            {m.free && <Badge variant="secondary">Free</Badge>}
-            {m.rpm != null && <Badge variant="outline">{m.rpm} RPM</Badge>}
-            {m.contextWindow ? <Badge variant="outline">{ctxLabel(m.contextWindow)}</Badge> : null}
-            {m.tools && (
-              <Badge variant="secondary" className="gap-1 text-violet-600 dark:text-violet-300">
-                <Wrench className="size-3" /> Tools
-              </Badge>
-            )}
-            {m.vision && (
-              <Badge variant="secondary" className="gap-1 text-cyan-600 dark:text-cyan-300">
-                <Eye className="size-3" /> Vision
-              </Badge>
-            )}
-            {m.status === "untested" && <Badge variant="outline">Not tested yet</Badge>}
-          </div>
-        </div>
-      </div>
-      <Meter value={m.reliability} label="Reliability" tone="bg-emerald-500" />
-      <Meter value={m.speed} label="Speed" tone="bg-blue-500" />
-      <Meter value={m.intelligence} label="Intelligence" tone="bg-violet-500" />
-      <span className="text-right font-mono text-sm font-semibold tabular-nums max-md:hidden" title="Overall score for the chosen order">
-        {(m.score / 100).toFixed(3)}
-      </span>
-      <Switch checked={m.enabled} onCheckedChange={(v) => onToggle(m, v)} aria-label={`Use ${m.name}`} />
-    </li>
-  )
-}
-
 type BudgetItem = { name: string; provider: string; limit: number; used: number }
-type Monthly = { unit: "requests" | "tokens"; items: BudgetItem[]; limit: number; used: number }
-type Budget = { windowHours: number; items: BudgetItem[]; unknown: number; limit: number; used: number; monthly?: Monthly[] }
+type MonthlyRow = { providerId: number; provider: string; name: string; intelligence: number; enabled: boolean; budget: number; used: number }
+type Budget = { windowHours: number; items: BudgetItem[]; unknown: number; limit: number; used: number; monthly?: { rows: MonthlyRow[]; unpublished: number; noQuota: MonthlyRow[] } }
+/** One colour per provider, in the order the providers first appear, so a provider keeps its colour in the bar and in the list. */
+const PALETTE = ["bg-violet-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-teal-500", "bg-fuchsia-500", "bg-lime-500", "bg-orange-500", "bg-indigo-500"]
 const compact = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}K` : String(n))
 
 /** One budget: a bar for what is left, then each model or provider with its own used / limit. */
@@ -99,7 +90,7 @@ function BudgetPanel({ title, unit, items, limit, used, note }: { title: string;
   const pct = limit ? Math.min(100, (left / limit) * 100) : 0
   const shown = items.slice(0, 12)
   return (
-    <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
+    <section className="mb-4 border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">{title}</h2>
         <span className="text-sm text-muted-foreground tabular-nums">
@@ -128,15 +119,99 @@ function BudgetPanel({ title, unit, items, limit, used, note }: { title: string;
   )
 }
 
-/** What the free plans allow, against what has been used: per month where a provider counts that way, and per day. Only known limits are counted. */
+/** The monthly token budget, as freellmapi shows it: one bar for what is left of every model's allowance this month,
+ *  then one flat legend, smartest first, with remaining / budget per model. Models with no published allowance are summarised below. */
+function MonthlyTokenBar({ rows, noQuota }: { rows: MonthlyRow[]; noQuota: MonthlyRow[] }) {
+  const [showAll, setShowAll] = useState(false)
+  const [more, setMore] = useState(false)
+  const colour = (providerId: number) => PALETTE[[...new Set(rows.map((r) => r.providerId))].indexOf(providerId) % PALETTE.length]
+  const withLeft = rows.map((r) => ({ ...r, left: Math.max(0, r.budget - r.used) }))
+  const listed = more ? withLeft : withLeft.slice(0, 9) // three rows of three
+  const total = rows.reduce((n, r) => n + r.budget, 0)
+  const remaining = withLeft.reduce((n, r) => n + r.left, 0)
+  const used = total - remaining
+  const pct = total > 0 ? (remaining / total) * 100 : 0
+  return (
+    <section className="mb-4 border bg-card p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Monthly token budget</h2>
+        <span className="text-sm text-muted-foreground tabular-nums">
+          {total === 0 ? (
+            "No published monthly token quota for these models yet"
+          ) : (
+            <>
+              <strong className="text-foreground">{compact(remaining)}</strong> remaining · {Math.round(pct)}% of {compact(total)}
+            </>
+          )}
+          {used > 0 && (
+            <>
+              {" · "}
+              <span className="cursor-help underline decoration-dotted underline-offset-2" title="Tokens used this calendar month on the models counted above">
+                {compact(used)} used
+              </span>
+            </>
+          )}
+        </span>
+      </div>
+      <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Monthly token budget: tokens remaining">
+        {withLeft.map((r) => (
+          <div
+            key={`${r.providerId}:${r.name}`}
+            title={`${r.name} (${r.provider}): ${compact(r.left)} remaining, ${compact(r.used)} used`}
+            className={cn("h-full first:rounded-l-full last:rounded-r-full", colour(r.providerId))}
+            style={{ width: total > 0 ? `${(r.left / total) * 100}%` : "0%" }}
+          />
+        ))}
+        {used > 0 && <div className="h-full bg-muted-foreground/30" title={`${compact(used)} used`} style={{ width: `${(used / total) * 100}%` }} />}
+      </div>
+      <ul className="mt-4 grid gap-x-8 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {listed.map((r) => (
+          <li key={`${r.providerId}:${r.name}`} className={cn("flex items-center gap-2", !r.enabled && "opacity-60")} title={`${r.provider} · ${r.name}${r.enabled ? "" : " (off)"}`}>
+            <span className={cn("size-2 shrink-0 rounded-sm", r.used >= r.budget ? "bg-red-500" : colour(r.providerId))} />
+            <span className="min-w-0 flex-1 truncate">{r.name.includes("/") ? niceName(r.name) : r.name}</span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {compact(r.left)} / {compact(r.budget)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {withLeft.length > 9 && (
+        <Button variant="ghost" size="sm" className="-ml-2 mt-1 h-7 text-xs text-muted-foreground" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+          {more ? "Show fewer" : `Show all ${withLeft.length}`}
+        </Button>
+      )}
+      {noQuota.length > 0 && (
+        <div className="mt-3">
+          <Button variant="ghost" size="sm" className="-ml-2 h-7 text-xs text-muted-foreground" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
+            {showAll ? "Hide" : "Show"} {noQuota.length} models with no published quota
+          </Button>
+          {showAll && (
+            <ul className="mt-2 grid max-h-72 gap-x-8 gap-y-1.5 overflow-y-auto text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {noQuota.map((r) => (
+                <li key={`${r.providerId}:${r.name}`} className={cn("flex items-center gap-2", !r.enabled && "opacity-60")} title={`${r.provider} · ${r.name}${r.enabled ? "" : " (off)"}`}>
+                  <span className="size-2 shrink-0 rounded-sm bg-muted-foreground/40" />
+                  <span className="min-w-0 flex-1 truncate">{r.name.includes("/") ? niceName(r.name) : r.name}</span>
+                  <span className="font-mono text-xs text-muted-foreground tabular-nums">{r.used > 0 ? `${compact(r.used)} used` : "no limit known"}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** What the free plans allow, against what has been used: per month in tokens, and per day. Only known limits are counted. */
 function BudgetCard() {
   const budget = useQuery({ queryKey: ["ranking-budget"], queryFn: () => api<Budget>("/api/ranking/budget"), refetchInterval: 30_000 })
   const b = budget.data
   if (budget.isError) return null
   if (!b) return null
-  if ((b.monthly ?? []).length === 0 && b.items.length === 0)
+  const monthlyRows = b.monthly?.rows ?? []
+  if (monthlyRows.length === 0 && (b.monthly?.noQuota.length ?? 0) === 0 && b.items.length === 0)
     return (
-      <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
+      <section className="mb-4 border bg-card p-4 sm:p-5">
         <h2 className="font-semibold">Token budget</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           None of the models that are switched on has a published free-plan limit yet{b.unknown > 0 ? ` (${b.unknown} models checked)` : ""}. When one does, its daily or monthly budget appears here.
@@ -145,17 +220,7 @@ function BudgetCard() {
     )
   return (
     <>
-      {(b.monthly ?? []).map((m) => (
-        <BudgetPanel
-          key={m.unit}
-          title={m.unit === "tokens" ? "Monthly token budget" : "Monthly request budget"}
-          unit={m.unit}
-          items={m.items}
-          limit={m.limit}
-          used={m.used}
-          note={`What each provider's free plan allows per calendar month, in ${m.unit}. Counted from the 1st.`}
-        />
-      ))}
+      {b.monthly && (monthlyRows.length > 0 || b.monthly.noQuota.length > 0) && <MonthlyTokenBar rows={monthlyRows} noQuota={b.monthly.noQuota} />}
       {b.items.length > 0 && (
         <BudgetPanel
           title="Daily token budget"
@@ -170,11 +235,15 @@ function BudgetCard() {
   )
 }
 
-const OTHER_KINDS: { id: Kind; label: string }[] = [
+const TABS = [
+  { id: "chat", label: "Chat" },
   { id: "image", label: "Image" },
   { id: "video", label: "Video" },
   { id: "audio", label: "Audio" },
   { id: "embedding", label: "Embeddings" },
+  { id: "decision", label: "Decision" },
+  { id: "search", label: "Search" },
+  { id: "fusion", label: "Fusion" },
 ]
 
 /** Models that are not chat models: listed by kind, not ranked (a request names the model it wants). */
@@ -184,7 +253,7 @@ function OtherModels({ kind }: { kind: Kind }) {
   return list.length === 0 ? (
     <EmptyState title={`No ${kind} models`} hint="None of your keys offers a model of this kind yet." />
   ) : (
-    <ul className="divide-y overflow-hidden rounded-2xl border bg-card/60">
+    <ul className="divide-y overflow-hidden border bg-card">
       {list.map((m) => (
         <li key={m.name} className="flex items-center gap-3 px-4 py-3">
           <ProviderLogo name={m.providerName} className="size-8 shrink-0" />
@@ -214,7 +283,7 @@ function RouterPressure() {
     return rows
   })
   return (
-    <div className="mb-4 rounded-2xl border bg-card/60">
+    <div className="mb-4 border bg-card">
       <Button type="button" variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open} className="h-auto w-full justify-start gap-3 rounded-2xl px-4 py-3 text-left font-normal">
         <TriangleAlert className="size-5 shrink-0 text-amber-500" />
         <span className="min-w-0 flex-1">
@@ -245,7 +314,11 @@ function RouterPressure() {
 export function ModelsPage() {
   const invalidate = useInvalidate()
   const [q, setQ] = useState("")
-  const [kind, setKind] = useState<"chat" | Kind>("chat")
+  const navigate = useNavigate()
+  const param = useParams({ strict: false }) as { kind?: string }
+  const tab = TABS.some((t) => t.id === param.kind) ? (param.kind as string) : "chat"
+  const kind = tab as "chat" | Kind
+  const [view, setView] = useState<"ranking" | "capacity" | "routing">("ranking")
   const [vision, setVision] = useState(false)
   const [tools, setTools] = useState(false)
   const [ctx, setCtx] = useState(0)
@@ -269,6 +342,21 @@ export function ModelsPage() {
     onSuccess: done,
     onError,
   })
+  // Manual order: move one model to where another sits, in the full list (not only the filtered rows), then save the whole order
+  const reorder = useMutation({
+    mutationFn: (list: RankedModel[]) => api("/api/ranking/order", { method: "PUT", json: { models: list.map((m) => ({ providerId: m.providerId, model: m.model })) } }),
+    onSuccess: done,
+    onError,
+  })
+  const moveModel = (from: RankedModel, to: RankedModel) => {
+    const next = [...(ranking.data?.models ?? [])]
+    const i = next.findIndex((m) => m.name === from.name)
+    const j = next.findIndex((m) => m.name === to.name)
+    if (i < 0 || j < 0) return
+    const [item] = next.splice(i, 1)
+    next.splice(j, 0, item!)
+    reorder.mutate(next)
+  }
   const bulk = useMutation({
     mutationFn: (v: { list: RankedModel[]; on: boolean }) => api("/api/ranking/models", { method: "PUT", json: { models: v.list.map((m) => ({ providerId: m.providerId, model: m.model })), enabled: v.on } }),
     onSuccess: done,
@@ -291,19 +379,24 @@ export function ModelsPage() {
 
   return (
     <>
-      <PageHeader title="Models" description="Pick a routing strategy. In Manual mode the order stays as it is; the other strategies route by live score across reliability, speed and intelligence. Send the model name auto to use this list." />
+      <PageHeader title="Models" description="Every model your keys unlock, ranked. Choose how requests are routed, watch capacity, and build your own chains and groups. Send the model name auto to use the ranking." />
       <GetStarted ready={on} />
-      <Tabs value={kind} onValueChange={(v) => setKind(v as "chat" | Kind)} className="mb-4">
+      <Tabs value={tab} onValueChange={(v) => void navigate({ to: "/models/$kind", params: { kind: String(v) } })} className="mb-4">
         <TabsList>
-          <TabsTrigger value="chat">Chat models</TabsTrigger>
-          {OTHER_KINDS.map((k) => (
-            <TabsTrigger key={k.id} value={k.id}>
-              {k.label}
+          {TABS.map((t) => (
+            <TabsTrigger key={t.id} value={t.id}>
+              {t.label}
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
-      {kind !== "chat" ? (
+      {tab === "decision" ? (
+        <DecisionTab models={data?.models ?? []} />
+      ) : tab === "fusion" ? (
+        <FusionTab models={data?.models ?? []} />
+      ) : tab === "search" ? (
+        <SearchTab />
+      ) : kind !== "chat" ? (
         <OtherModels kind={kind} />
       ) : data && data.models.length === 0 ? (
         <EmptyState title="No models yet" hint="Add a key and the models it unlocks appear here, ranked.">
@@ -313,9 +406,52 @@ export function ModelsPage() {
         </EmptyState>
       ) : (
         <>
-          <BudgetCard />
-
-          <section className="mb-4 rounded-2xl border bg-card/60 p-4 sm:p-5">
+          <div className="mb-4 grid grid-cols-2 divide-x divide-y border bg-card sm:grid-cols-4 sm:divide-y-0">
+            <div className="p-4">
+              <div className="text-xs text-muted-foreground">Ready to serve</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">{on}</div>
+              <div className="text-xs text-muted-foreground">tested and switched on</div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-muted-foreground">All models</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">{data?.models.length ?? 0}</div>
+              <div className="text-xs text-muted-foreground">from your keys</div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-muted-foreground">Routing</div>
+              <div className="mt-1 text-2xl font-semibold">{current?.label ?? "Balanced"}</div>
+              <div className="text-xs text-muted-foreground">{current?.weights}</div>
+            </div>
+            <div className="p-4">
+              <div className="text-xs text-muted-foreground">Name for your apps</div>
+              <Badge variant="outline" className="mt-1.5 cursor-pointer font-mono text-base" onClick={() => void copy("auto", "Copied auto")}>
+                auto <Copy className="size-3" />
+              </Badge>
+              <div className="mt-1 text-xs text-muted-foreground">click to copy</div>
+            </div>
+          </div>
+          <Tabs value={view} onValueChange={(v) => setView(v as typeof view)} className="mb-4">
+            <TabsList>
+              <TabsTrigger value="ranking">Ranking</TabsTrigger>
+              <TabsTrigger value="capacity">Capacity</TabsTrigger>
+              <TabsTrigger value="routing">Chains and groups</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {view === "capacity" && (
+            <>
+              <BudgetCard />
+              <RouterPressure />
+            </>
+          )}
+          {view === "routing" && (
+            <>
+              <ChainsCard ranked={data?.models ?? []} />
+              <GroupsCard ranked={data?.models ?? []} />
+            </>
+          )}
+          {view === "ranking" && (
+            <>
+          <section className="mb-4 border bg-card p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">Routing strategy</h2>
               <span className="text-xs text-muted-foreground">{current?.weights}</span>
@@ -337,6 +473,7 @@ export function ModelsPage() {
             <p className="mt-3 text-sm text-muted-foreground">
               {current?.hint} <span className="tabular-nums">{on}</span> {on === 1 ? "model is" : "models are"} tested and ready.{testing && data?.step ? ` ${data.step}.` : ""} The order below is how requests are routed right now.
             </p>
+            {data?.strategy === "custom" && <CustomWeights onSaved={done} />}
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Model name for your apps:</span>
               <Badge variant="outline" className="cursor-pointer font-mono" onClick={() => void copy("auto", "Copied auto")}>
@@ -344,9 +481,6 @@ export function ModelsPage() {
               </Badge>
             </div>
           </section>
-
-          <RouterPressure />
-
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -368,7 +502,7 @@ export function ModelsPage() {
                   ))}
                 </TabsList>
               </Tabs>
-              <div className="flex items-center rounded-lg border">
+              <div className="flex items-center border">
                 <Button variant="ghost" size="sm" disabled={bulk.isPending || shown.length === shownOn} onClick={() => bulk.mutate({ list: shown.filter((m) => !m.enabled), on: true })}>
                   Enable all
                 </Button>
@@ -382,29 +516,9 @@ export function ModelsPage() {
             {shownOn} of {shown.length} shown models are in the chain
           </p>
 
-          <div className="overflow-hidden rounded-2xl border bg-card/60">
-            <div className={cn("grid items-center gap-3 border-b px-4 py-3 text-xs font-medium text-muted-foreground", COLUMNS)} aria-hidden>
-              <span className="text-right">#</span>
-              <span>Model</span>
-              <span className="flex items-center gap-1.5 max-md:hidden">
-                <span className="size-2 rounded-full bg-emerald-500" /> Reliability
-              </span>
-              <span className="flex items-center gap-1.5 max-md:hidden">
-                <span className="size-2 rounded-full bg-blue-500" /> Speed
-              </span>
-              <span className="flex items-center gap-1.5 max-md:hidden">
-                <span className="size-2 rounded-full bg-violet-500" /> Intelligence
-              </span>
-              <span className="text-right max-md:hidden">Score</span>
-              <span className="text-right">On</span>
-            </div>
-            <ul className="divide-y">
-              {shown.map((m) => (
-                <Row key={m.name} m={m} onToggle={(model, v) => toggle.mutate({ m: model, on: v })} />
-              ))}
-              {ranking.isSuccess && shown.length === 0 && <li className="px-4 py-10 text-center text-sm text-muted-foreground">No model matches these filters.</li>}
-            </ul>
-          </div>
+          <ModelTable models={shown} loaded={ranking.isSuccess} onToggle={(model, v) => toggle.mutate({ m: model, on: v })} onMove={data?.strategy === "manual" && !reorder.isPending ? moveModel : undefined} />
+            </>
+          )}
         </>
       )}
     </>

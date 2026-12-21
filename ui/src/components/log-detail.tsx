@@ -1,4 +1,5 @@
 import { TokenPartsList } from "@/components/token-parts"
+import { Rate } from "@/components/rate"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
@@ -126,6 +127,13 @@ export function LogDetail({ log, accounts, onClose, onPrev, onNext }: { log: Log
                 {log.fallbackCount > 0 && <span className="block text-xs text-muted-foreground">{log.fallbackCount} earlier attempt{log.fallbackCount === 1 ? "" : "s"} failed before this one</span>}
               </Row>
               {log.picked && <Row label="Picked by auto">{log.picked}</Row>}
+              {log.why && <Row label="Why this model">{log.why}</Row>}
+              {!!log.cachedTokens && <Row label="Read from provider cache">{fmtNum(log.cachedTokens)} input tokens</Row>}
+              {ok && log.requestId && (
+                <Row label="Was the answer good?">
+                  <Rate key={log.id} requestId={log.requestId} value={log.rating} />
+                </Row>
+              )}
               {log.notes && <Row label="Gateway helped">{log.notes}</Row>}
               <Row label="Client">
                 <span className="inline-flex items-center gap-1.5">

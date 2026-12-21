@@ -30,19 +30,31 @@ export async function removeKeylessProviders() {
   return gone.length;
 }
 
-const SEEDED = "keyless-providers-added";
+const SEEDED_FLAG = "keyless-providers-added"; // the first version: one flag for the whole set
+const SEEDED_IDS = "keyless-providers-seeded"; // preset ids already offered, so a provider you removed stays removed
+
+/** Presets that work with no key and no install: the ones to add on their own. (Local runners need software, so they are left for you.) */
+export const keylessPresets = () => PRESETS.filter((x) => !x.requiresKey && x.category === "keyless");
 
 /**
- * Once, add the free providers that need no key (Kilo, OVHcloud, AI Horde...) with their models, so a new install
- * has something working before any key is pasted. Removing one stays removed.
+ * Add the free providers that need no key (Kilo, OVHcloud, AI Horde...) with their models, so a new install has something
+ * working before any key is pasted. Each preset is added once: a provider you remove stays removed, and a keyless preset
+ * that a later version adds is picked up on the next start. Returns the new accounts.
  */
 export async function addKeylessProviders() {
-  const [done] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED));
-  if (done) return [];
-  await db.insert(appSettings).values({ key: SEEDED, value: "1" }).onConflictDoNothing();
+  const [ids] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED_IDS));
+  const [old] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED_FLAG));
+  const offered = new Set<string>(ids ? (JSON.parse(ids.value) as string[]) : []);
+  if (!ids && old) {
+    // an install from before per-preset memory: everything known today was already offered
+    for (const p of keylessPresets()) offered.add(p.id);
+  }
   const have = new Set((await db.select({ u: providers.baseUrl }).from(providers)).map((p) => p.u));
   const made: number[] = [];
-  for (const p of PRESETS.filter((x) => !x.requiresKey && x.category === "keyless" && !have.has(x.baseUrl))) {
+  for (const p of keylessPresets()) {
+    if (offered.has(p.id)) continue;
+    offered.add(p.id);
+    if (have.has(p.baseUrl)) continue;
     const [prov] = await db.insert(providers).values({ name: p.name, baseUrl: p.baseUrl, type: p.type }).returning();
     const known = knownLimits(p.baseUrl);
     const [acc] = await db
@@ -51,7 +63,15 @@ export async function addKeylessProviders() {
       .returning();
     made.push(acc!.id);
   }
+  const value = JSON.stringify([...offered]);
+  await db.insert(appSettings).values({ key: SEEDED_IDS, value }).onConflictDoUpdate({ target: appSettings.key, set: { value } });
   return made;
+}
+
+/** Keyless accounts that have never had their model list fetched (for example one the provider was down for when it was added). */
+export async function unsyncedKeylessAccounts(): Promise<number[]> {
+  const rows = await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.authMethod, "none"), eq(accounts.enabled, true), sql`${accounts.modelsSyncedAt} is null`));
+  return rows.map((r) => r.id);
 }
 
 /** Earlier checks switched off embedding, reranking and speech models for not answering chat. Switch them back on. */

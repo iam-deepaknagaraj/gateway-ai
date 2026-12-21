@@ -1,14 +1,16 @@
+import { AlertsBanner } from "@/components/alerts"
+import { CommandPalette } from "@/components/command-palette"
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { motion } from "framer-motion"
-import { useEffect } from "react"
-import { LogOut, Settings, UserRound } from "lucide-react"
+import { useEffect, useState } from "react"
+import { LogOut, Menu, PanelLeftClose, PanelLeftOpen, Settings, UserRound } from "lucide-react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ApiProgress } from "@/components/loader"
 import { InternetBanner } from "@/components/offline"
 import { ApiStatus } from "@/components/api-status"
-import { TOP_NAV, TopNav, TopNavBrand, topNavActive } from "@/components/top-nav"
+import { TOP_NAV, SideNav, TopNavBrand, topNavActive } from "@/components/top-nav"
+import { Sheet } from "@/components/ui/sheet"
 import { ThemeToggle } from "@/components/theme-toggle"
-import { LanguagePicker } from "@/components/language-picker"
 import { UserAvatar } from "@/components/user-avatar"
 import { t } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -16,6 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { api, AUTH_EVENT, getToken } from "@/lib/api"
 import type { Me } from "@/lib/api-types"
 import { EASE } from "@/lib/motion"
+import { cn } from "@/lib/utils"
 
 const TITLES: Record<string, string> = {}
 
@@ -46,7 +49,7 @@ function useSignOut() {
 
 const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/auth/me"), enabled: !!getToken() })
 
-function UserMenu() {
+function UserMenu({ compact }: { compact?: boolean }) {
   const signOut = useSignOut()
   const navigate = useNavigate()
   const me = useMe()
@@ -54,9 +57,9 @@ function UserMenu() {
   const name = me.data?.displayName || me.data?.username || ""
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" className="h-10 gap-2 rounded-full px-1 sm:pr-3" aria-label="Your account" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" className={compact ? "h-10 w-10 p-0" : "h-10 min-w-0 justify-start gap-2 px-1"} aria-label="Your account" />}>
         <UserAvatar name={name} />
-        <span className="max-w-32 truncate text-sm max-sm:hidden">{name}</span>
+        {!compact && <span className="truncate text-sm">{name}</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <div className="flex items-center gap-2.5 px-2 py-2">
@@ -89,12 +92,27 @@ function ViewerBanner() {
   return <div className="border-b bg-amber-500/10 px-4 py-1.5 text-center text-xs text-amber-700 dark:text-amber-300">You're signed in with a read-only account. You can look around and use the Playground, but not change anything.</div>
 }
 
+const COLLAPSED_KEY = "gateway-sidebar-collapsed"
+
+/** The sidebar's choice between full and icons only, remembered in this browser. */
+function useCollapsed() {
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSED_KEY) === "1")
+  const toggle = () => {
+    localStorage.setItem(COLLAPSED_KEY, collapsed ? "0" : "1")
+    setCollapsed(!collapsed)
+  }
+  return [collapsed, toggle] as const
+}
+
 export function Layout() {
   const path = useRouterState({ select: (st) => st.location.pathname })
   usePageTitle(path)
+  const [collapsed, toggleCollapsed] = useCollapsed()
+  const [menu, setMenu] = useState(false) // the drawer on narrow screens
   return (
-    <div className="flex min-h-svh flex-col">
+    <div className="flex min-h-svh">
       <ApiProgress />
+      <CommandPalette />
       {/* first stop for the keyboard: past the menu to the page */}
       <a
         href="#main"
@@ -106,30 +124,57 @@ export function Layout() {
       >
         Skip to content
       </a>
-      <header className="glass sticky top-0 z-30 border-b bg-background/70">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-3 sm:gap-6 sm:px-6 lg:px-8">
-          <TopNavBrand />
-          <TopNav className="max-xl:hidden" />
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <ApiStatus />
-            <LanguagePicker compact />
-            <ThemeToggle className="max-sm:hidden" />
-            <UserMenu />
-          </div>
+      <aside className={cn("sticky top-0 z-30 hidden h-svh shrink-0 flex-col border-r bg-card lg:flex", collapsed ? "w-16" : "w-56")}>
+        <div className={cn("flex h-14 shrink-0 items-center border-b", collapsed ? "justify-center" : "justify-between gap-2 pr-2 pl-4")}>
+          {!collapsed && <TopNavBrand />}
+          <Button variant="ghost" size="icon-sm" aria-label={collapsed ? "Expand the menu" : "Collapse the menu"} aria-expanded={!collapsed} onClick={toggleCollapsed}>
+            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          </Button>
         </div>
-        {/* narrow screens: the same six places on a second row that scrolls sideways */}
-        <div className="border-t px-3 xl:hidden">
-          <TopNav />
+        <div className="min-h-0 flex-1 overflow-y-auto py-2">
+          <SideNav compact={collapsed} />
+        </div>
+        <div className={cn("flex shrink-0 flex-col gap-2 border-t p-2", collapsed && "items-center")}>
+          <div className={cn("flex items-center justify-between gap-2", collapsed && "justify-center")}>
+            {!collapsed && <ThemeToggle />}
+            <ApiStatus />
+          </div>
+          <UserMenu compact={collapsed} />
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-card px-3 lg:hidden">
+        <Button variant="ghost" size="icon" aria-label="Open the menu" aria-expanded={menu} onClick={() => setMenu(true)}>
+          <Menu />
+        </Button>
+        <TopNavBrand />
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <ApiStatus />
+          <UserMenu compact />
         </div>
       </header>
+      <Sheet open={menu} onOpenChange={setMenu} title="Menu" className="rounded-none" edgeClassName="lg:hidden">
+        <div className="flex h-14 shrink-0 items-center border-b px-4">
+          <TopNavBrand />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto py-2">
+          <SideNav onNavigate={() => setMenu(false)} />
+        </div>
+        <div className="border-t p-3">
+          <ThemeToggle />
+        </div>
+      </Sheet>
       <InternetBanner />
       <ViewerBanner />
+      <AlertsBanner />
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none sm:p-6 lg:p-8">
         {/* each page comes into focus; switching tabs within one does not replay it */}
         <motion.div key={path} className="mx-auto max-w-6xl" initial={{ opacity: 0, y: 14, filter: "blur(6px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }} transition={{ duration: 0.42, ease: EASE }}>
           <Outlet />
         </motion.div>
       </main>
+      </div>
     </div>
   )
 }

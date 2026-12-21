@@ -86,7 +86,8 @@ export function orderCandidates<T extends Rankable>(list: T[], strategy: Strateg
  * How long a model gets to start answering before the next one is tried. A streamed reply should begin within seconds
  * (longer for a big request); without streaming the whole answer has to fit.
  */
-export function firstReplySeconds(stream: boolean, tokens: number) {
+export function firstReplySeconds(stream: boolean, tokens: number, maxOut?: number) {
+  if (!stream && maxOut != null && maxOut <= 8) return 10; // a one-word answer (a connection test) that takes longer than this is not working: try the next model
   return stream ? Math.min(60, 15 + Math.ceil(tokens / 1000)) : 60;
 }
 

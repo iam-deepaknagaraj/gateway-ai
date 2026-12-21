@@ -2,6 +2,8 @@
  * A small MCP server (streamable HTTP, no session) so an AI assistant can look at the gateway: its models, limits and recent
  * requests. Reading needs a gateway key or an admin sign-in.
  */
+import { getCompression } from "../gateway/compression/settings.js";
+import { compressionStats } from "../gateway/compression/stats.js";
 import { VERSION } from "../lib/version.js";
 import type { Context } from "hono";
 import { and, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
@@ -10,20 +12,27 @@ import { accounts, gatewayKeys, modelLimits, providers, sessions, usageLogs, use
 import { safeEqual } from "../lib/admin-auth.js";
 import { sha256 } from "../lib/crypto.js";
 import { workingModels } from "../gateway/model-overview.js";
+import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setRankStrategy } from "../gateway/ranking.js";
+import { getRoutingEngine } from "../lib/app-settings.js";
+import { getRoutingSettings } from "../lib/routing-settings.js";
+import { activeCooldowns } from "../gateway/quota/cooldowns.js";
+import { cacheSize } from "../lib/response-cache.js";
+import { getSaver } from "../lib/app-settings.js";
+import { v1 } from "./v1.js";
 
 /** keyId set: a gateway key, which only sees its own requests. admin: may change things. */
-type Caller = { keyId: number | null; admin: boolean };
+type Caller = { keyId: number | null; admin: boolean; token?: string };
 
 async function who(c: Context): Promise<Caller | null> {
   const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  if (process.env.ADMIN_TOKEN && safeEqual(token, process.env.ADMIN_TOKEN)) return { keyId: null, admin: true };
+  if (process.env.ADMIN_TOKEN && safeEqual(token, process.env.ADMIN_TOKEN)) return { keyId: null, admin: true, token };
   if (token.startsWith("ar-")) {
     const [k] = await db.select().from(gatewayKeys).where(and(eq(gatewayKeys.keyHash, sha256(token)), isNull(gatewayKeys.revokedAt)));
-    return k && !(k.expiresAt && k.expiresAt.getTime() <= Date.now()) ? { keyId: k.id, admin: false } : null;
+    return k && !(k.expiresAt && k.expiresAt.getTime() <= Date.now()) ? { keyId: k.id, admin: false, token } : null;
   }
   const [s] = await db.select({ role: users.role }).from(sessions).innerJoin(users, eq(users.id, sessions.userId)).where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date())));
-  return s ? { keyId: null, admin: s.role !== "viewer" } : null;
+  return s ? { keyId: null, admin: s.role !== "viewer", token } : null;
 }
 
 type Args = Record<string, unknown>;
@@ -80,6 +89,67 @@ const TOOLS: Record<string, Tool> = {
         .from(usageLogs)
         .where(and(gte(usageLogs.ts, since), caller.keyId == null ? undefined : eq(usageLogs.gatewayKeyId, caller.keyId)))
         .groupBy(usageLogs.upstreamModel);
+    },
+  },
+  chat: {
+    description: "Ask the gateway a question and get the answer, using any route name, \"auto\", or Provider/model. Uses your own key's limits.",
+    input: { prompt: { type: "string", description: "What to ask" }, model: { type: "string", description: "Route, auto, auto:smart, or Provider/model (default auto)" }, max_tokens: { type: "integer", description: "Longest answer, default 500" } },
+    required: ["prompt"],
+    run: async (a, caller) => {
+      if (!caller.token) throw new Error("No key to ask with");
+      const res = await v1.request("/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${caller.token}` },
+        body: JSON.stringify({ model: typeof a.model === "string" && a.model ? a.model : "auto", messages: [{ role: "user", content: String(a.prompt) }], max_tokens: Math.min(Math.max(Number(a.max_tokens) || 500, 1), 4000), stream: false }),
+      });
+      const j = (await res.json()) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } };
+      if (!res.ok) throw new Error(j.error?.message ?? `The gateway answered ${res.status}`);
+      return { answer: j.choices?.[0]?.message?.content ?? "", answeredBy: decodeURIComponent(res.headers.get("x-ai-routes-model") ?? ""), provider: decodeURIComponent(res.headers.get("x-ai-routes-provider") ?? "") };
+    },
+  },
+  list_models: {
+    description: "The models that can be used right now, best first, with their rank, size, context size and whether they handle tools and images.",
+    input: { limit: { type: "integer", description: "How many, up to 200 (default 30)" }, tools: { type: "boolean", description: "Only models that handle tool calls" } },
+    run: async (a) =>
+      (await rankedModels())
+        .filter((m) => m.enabled && (a.tools !== true || m.tools))
+        .slice(0, Math.min(Math.max(Number(a.limit) || 30, 1), 200))
+        .map((m) => ({ model: m.name, rank: m.rank, size: m.catalog?.sizeLabel ?? null, tested: m.status === "ok", free: m.free, context: m.contextWindow, tools: m.tools, vision: m.vision, notes: m.notes?.length ? m.notes : undefined })),
+  },
+  provider_health: {
+    description: "Each provider with its keys, and what is resting right now and why.",
+    run: async () => {
+      const [provs, accs, rests] = await Promise.all([db.select().from(providers), db.select().from(accounts), activeCooldowns()]);
+      return provs.map((p) => {
+        const mine = accs.filter((a) => a.providerId === p.id);
+        const resting = rests.filter((r) => r.providerId === p.id);
+        return { provider: p.name, enabled: p.enabled, keys: mine.length, keysEnabled: mine.filter((a) => a.enabled).length, resting: resting.map((r) => ({ model: r.model, why: r.source, until: new Date(r.expiresAt).toISOString() })) };
+      });
+    },
+  },
+  routing_info: {
+    description: "How requests are routed now: the engine, the ranking strategy and the routing settings.",
+    run: async () => ({ engine: await getRoutingEngine(), rankStrategy: await getRankStrategy(), strategies: RANK_STRATEGIES, settings: await getRoutingSettings() }),
+  },
+  compression_stats: {
+    description: "What prompt compression has saved since the server started: requests, estimated tokens, and per engine.",
+    run: async () => ({ mode: (await getCompression()).mode, ...compressionStats() }),
+  },
+  cache_info: {
+    description: "Whether repeated requests are answered from memory, and how many answers are kept.",
+    run: async () => ({ responseCache: (await getSaver()).responseCache, answersKept: cacheSize() }),
+  },
+  set_strategy: {
+    description: "Change the ranking strategy that the auto model follows (balanced, smartest, fastest, reliable, manual). Needs an admin sign-in.",
+    input: { strategy: { type: "string", description: "One of: balanced, smartest, fastest, reliable, manual" } },
+    required: ["strategy"],
+    changes: true,
+    run: async (a) => {
+      const s = String(a.strategy);
+      if (!(RANK_STRATEGIES as readonly string[]).includes(s)) throw new Error(`Choose one of: ${RANK_STRATEGIES.join(", ")}`);
+      await setRankStrategy(s as (typeof RANK_STRATEGIES)[number]);
+      await applyRanking();
+      return { strategy: await getRankStrategy() };
     },
   },
 };

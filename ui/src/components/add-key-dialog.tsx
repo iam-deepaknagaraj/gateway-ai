@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query"
-import { ExternalLink, Search } from "lucide-react"
+import { ExternalLink, Plus, Search } from "lucide-react"
 import { useMemo, useState } from "react"
 import { KeyModels } from "@/components/key-models"
 import { ProviderLogo } from "@/components/provider-logo"
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { api, onError } from "@/lib/api"
 import type { Account, Preset, Provider } from "@/lib/api-types"
@@ -22,6 +23,112 @@ export function nextLabel(name: string, accounts: Pick<Account, "label">[]) {
   let label = name
   for (let n = 2; taken.has(label.toLowerCase()); n++) label = `${name} ${n}`
   return label
+}
+
+const API_TYPES = [
+  { id: "openai-compat", label: "OpenAI-compatible", example: "https://api.example.com/v1" },
+  { id: "anthropic", label: "Anthropic Messages", example: "https://api.anthropic.com/v1" },
+]
+
+/** A provider that is not in the list: your own server, a company gateway or a new service. With `existing`, one more key for it. */
+function OwnProvider({ existing, onClose, onBack }: { existing?: Provider; onClose: () => void; onBack?: () => void }) {
+  const providers = useProviders()
+  const accounts = useAccounts()
+  const invalidate = useInvalidate()
+  const [name, setName] = useState("")
+  const [url, setUrl] = useState("")
+  const [type, setType] = useState(API_TYPES[0].id)
+  const [secret, setSecret] = useState("")
+  const [created, setCreated] = useState<{ id: number; name: string } | null>(null)
+
+  const baseUrl = url.trim().replace(/\/+$/, "")
+  const validUrl = /^https?:\/\/[^\s/]+/i.test(baseUrl)
+  const taken = !existing && !!providers.data?.some((p) => p.name.toLowerCase() === name.trim().toLowerCase())
+  const ready = existing ? !!secret.trim() : !!name.trim() && validUrl && !taken && (type !== "anthropic" || !!secret.trim())
+
+  const add = useMutation({
+    mutationFn: async () => {
+      const provider = existing ?? (await api<Provider>("/api/providers", { method: "POST", json: { name: name.trim(), baseUrl, type } }))
+      const label = nextLabel(provider.name, (accounts.data ?? []).filter((a) => a.providerId === provider.id))
+      try {
+        const made = await api<{ id: number }>("/api/accounts", {
+          method: "POST",
+          // no key typed means the server takes none, as most local ones do
+          json: { providerId: provider.id, label, apiKey: secret.trim(), planKind: "paid", modelAccess: "any", ...(secret.trim() ? {} : { authMethod: "none" }) },
+        })
+        return { id: made.id, name: provider.name }
+      } catch (e) {
+        if (!existing) await api(`/api/providers/${provider.id}`, { method: "DELETE" }) // leave nothing half made
+        throw e
+      }
+    },
+    onSuccess: (made) => {
+      invalidate("providers", "accounts", "models", "routes")
+      toast.success("Added. Now choose its models.")
+      setCreated(made)
+    },
+    onError,
+  })
+  const submit = () => ready && !add.isPending && add.mutate()
+
+  if (created) return <KeyModels fresh accountId={created.id} name={created.name} onClose={onClose} />
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{existing ? `Add a key for ${existing.name}` : "Add your own provider"}</DialogTitle>
+          <DialogDescription>{existing ? "Another key for this provider." : "Any service or local server that speaks the OpenAI or Anthropic API. Its models are found and tested for you."}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4" onKeyDown={(e) => e.key === "Enter" && e.target instanceof HTMLInputElement && submit()}>
+          {!existing && (
+            <>
+              <div className="space-y-1.5 text-sm">
+                <Label>Name</Label>
+                <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My provider" />
+                {taken && <span className="block text-xs text-destructive">You already have a provider with this name.</span>}
+              </div>
+              <div className="space-y-1.5 text-sm">
+                <Label>API type</Label>
+                <Tabs value={type} onValueChange={(v) => setType(String(v))}>
+                  <TabsList>
+                    {API_TYPES.map((t) => (
+                      <TabsTrigger key={t.id} value={t.id}>
+                        {t.label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+              <div className="space-y-1.5 text-sm">
+                <Label>Base URL</Label>
+                <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={API_TYPES.find((t) => t.id === type)?.example} spellCheck={false} />
+                <span className="block text-xs text-muted-foreground">The address up to and including /v1, without /chat/completions.</span>
+              </div>
+            </>
+          )}
+          <div className="space-y-1.5 text-sm">
+            <Label>API key{existing || type === "anthropic" ? "" : " (leave empty if it needs none)"}</Label>
+            <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Paste your key here" spellCheck={false} autoComplete="off" />
+            <span className="block text-xs text-muted-foreground">Stored encrypted on this machine. Requests and this key are sent to the address above.</span>
+          </div>
+        </div>
+        <DialogFooter>
+          {onBack && (
+            <Button variant="ghost" className="mr-auto" onClick={onBack}>
+              Back
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!ready || add.isPending} onClick={submit}>
+            {add.isPending ? "Adding…" : existing ? "Add key" : "Add provider"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 const rank = (p: Preset) => (p.freeTier ? 0 : 1) + (p.popular ? 0 : 2)
@@ -89,6 +196,13 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
 
   if (created) return <KeyModels fresh accountId={created.id} name={created.name} onClose={onClose} />
 
+  // "custom" adds a new one; "custom:<id>" adds a key to one you made earlier
+  if (picked?.startsWith("custom")) {
+    const existing = providers.data?.find((p) => `custom:${p.id}` === picked)
+    if (picked !== "custom" && !existing) return null // still loading
+    return <OwnProvider existing={existing} onClose={onClose} onBack={presetId ? undefined : () => setPicked(null)} />
+  }
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
@@ -103,6 +217,13 @@ export function AddKeyDialog({ presetId, onClose }: { presetId?: string; onClose
               <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${all.length || ""} providers`} className="pl-9" aria-label="Search providers" />
             </div>
+            <Button type="button" variant="outline" onClick={() => setPicked("custom")} className="h-auto w-full justify-start gap-3 px-2 py-2 text-left font-normal">
+              <Plus className="size-5" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">Your own provider</span>
+                <span className="block truncate text-xs text-muted-foreground">Not in the list? Enter its address and key.</span>
+              </span>
+            </Button>
             <ul className="max-h-72 space-y-1 overflow-y-auto" aria-label="Providers">
               {shown.map((p) => (
                 <li key={p.id}>

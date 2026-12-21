@@ -20,6 +20,8 @@ const MARKS: Record<string, Mark> = {
   opencode: { file: "opencode" },
   aider: { letters: "ai", color: "14B8A6" },
   goose: { letters: "G", color: "F59E0B" },
+  "qwen-code": { letters: "Q", color: "6D5BF6" },
+  crush: { letters: "Cr", color: "E8558F" },
   curl: { letters: "cU", color: "073551" },
   python: { letters: "Py", color: "3776AB" },
   node: { letters: "JS", color: "3C873A" },

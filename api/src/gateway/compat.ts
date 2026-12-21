@@ -9,10 +9,13 @@ const text = (v: unknown): string => (typeof v === "string" ? v : Array.isArray(
 
 const imageUrl = (src: J) => (src?.type === "base64" ? `data:${src.media_type};base64,${src.data}` : String(src?.url ?? ""));
 
+const mark = (x: J) => (x?.cache_control ? { cache_control: x.cache_control } : {});
+
 export function anthropicToOpenAI(b: J): J {
   const messages: J[] = [];
   const sys = text(b.system);
-  if (sys) messages.push({ role: "system", content: sys });
+  const marked = Array.isArray(b.system) && b.system.some((x: J) => x?.cache_control);
+  if (sys) messages.push({ role: "system", content: marked ? b.system.filter((x: J) => x?.text).map((x: J) => ({ type: "text", text: x.text, ...mark(x) })) : sys });
   for (const m of Array.isArray(b.messages) ? b.messages : []) {
     if (typeof m.content === "string") {
       messages.push({ role: m.role, content: m.content });
@@ -23,20 +26,21 @@ export function anthropicToOpenAI(b: J): J {
     const results: J[] = [];
     const seen: J[] = []; // pictures a tool returned (a screenshot, an image file it read)
     for (const blk of Array.isArray(m.content) ? m.content : []) {
-      if (blk.type === "text") parts.push({ type: "text", text: blk.text ?? "" });
-      else if (blk.type === "image") parts.push({ type: "image_url", image_url: { url: imageUrl(blk.source) } });
-      else if (blk.type === "tool_use") calls.push({ id: blk.id, type: "function", function: { name: blk.name, arguments: JSON.stringify(blk.input ?? {}) } });
+      if (blk.type === "text") parts.push({ type: "text", text: blk.text ?? "", ...mark(blk) });
+      else if (blk.type === "image") parts.push({ type: "image_url", image_url: { url: imageUrl(blk.source) }, ...mark(blk) });
+      else if (blk.type === "tool_use") calls.push({ id: blk.id, type: "function", function: { name: blk.name, arguments: JSON.stringify(blk.input ?? {}) }, ...mark(blk) });
       else if (blk.type === "tool_result") {
         const pictures = (Array.isArray(blk.content) ? blk.content : []).filter((x: J) => x?.type === "image");
         seen.push(...pictures.map((x: J) => ({ type: "image_url", image_url: { url: imageUrl(x.source) } })));
-        results.push({ role: "tool", tool_call_id: blk.tool_use_id, content: text(blk.content) || (blk.is_error ? "error" : pictures.length ? "(the image follows)" : "") });
+        results.push({ role: "tool", tool_call_id: blk.tool_use_id, content: text(blk.content) || (blk.is_error ? "error" : pictures.length ? "(the image follows)" : "") , ...mark(blk) });
       }
     }
     // A "tool" message can only hold text in this format, so the pictures go in a user message right after the results.
     if (seen.length) parts.unshift({ type: "text", text: "Image returned by the tool:" }, ...seen);
     results.forEach((r) => messages.push(r)); // tool results come first so they follow the assistant's tool call
-    if (calls.length) messages.push({ role: "assistant", content: parts.map((p) => p.text ?? "").join("") || null, tool_calls: calls });
-    else if (parts.length) messages.push({ role: m.role, content: parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("") : parts });
+    const marks = parts.some((p) => p.cache_control); // the parts stay apart only to carry them
+    if (calls.length) messages.push({ role: "assistant", content: marks ? parts : parts.map((p) => p.text ?? "").join("") || null, tool_calls: calls });
+    else if (parts.length) messages.push({ role: m.role, content: !marks && parts.every((p) => p.type === "text") ? parts.map((p) => p.text).join("") : parts });
   }
   const out: J = { model: b.model, messages, stream: b.stream === true };
   if (b.max_tokens != null) out.max_tokens = b.max_tokens;
@@ -45,7 +49,7 @@ export function anthropicToOpenAI(b: J): J {
   if (Array.isArray(b.stop_sequences) && b.stop_sequences.length) out.stop = b.stop_sequences;
   if (out.stream) out.stream_options = { include_usage: true };
   if (Array.isArray(b.tools) && b.tools.length) {
-    out.tools = b.tools.map((t: J) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema ?? { type: "object", properties: {} } } }));
+    out.tools = b.tools.map((t: J) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.input_schema ?? { type: "object", properties: {} } }, ...mark(t) }));
     const tc = b.tool_choice;
     if (tc?.type === "any") out.tool_choice = "required";
     else if (tc?.type === "tool") out.tool_choice = { type: "function", function: { name: tc.name } };
@@ -78,9 +82,12 @@ export function openAIToAnthropic(j: J, model: string): J {
     content,
     stop_reason: STOP[j.choices?.[0]?.finish_reason] ?? "end_turn",
     stop_sequence: null,
-    usage: { input_tokens: j.usage?.prompt_tokens ?? 0, output_tokens: j.usage?.completion_tokens ?? 0 },
+    usage: anthropicUsage(j.usage?.prompt_tokens ?? 0, j.usage?.completion_tokens ?? 0, j.usage?.prompt_tokens_details?.cached_tokens),
   };
 }
+
+/** Anthropic counts what was read from the cache apart from the rest of the input. */
+const anthropicUsage = (input: number, output: number, cached?: number) => ({ input_tokens: Math.max(0, input - (cached ?? 0)), output_tokens: output, ...(cached ? { cache_read_input_tokens: cached } : {}) });
 
 export const anthropicErrorType = (status: number) =>
   status === 400 ? "invalid_request_error" : status === 401 ? "authentication_error" : status === 403 ? "permission_error" : status === 404 ? "not_found_error" : status === 429 ? "rate_limit_error" : status === 529 ? "overloaded_error" : "api_error";
@@ -142,6 +149,7 @@ export function openAIStreamToAnthropic(model: string): TransformStream<Uint8Arr
   let finish: string | null = null;
   let tin = 0;
   let tout = 0;
+  let tcached = 0;
   const start = (emit: (s: string) => void) => {
     if (started) return;
     started = true;
@@ -156,6 +164,7 @@ export function openAIStreamToAnthropic(model: string): TransformStream<Uint8Arr
       if (j.usage) {
         tin = j.usage.prompt_tokens ?? tin;
         tout = j.usage.completion_tokens ?? tout;
+        tcached = j.usage.prompt_tokens_details?.cached_tokens ?? tcached;
       }
       const ch = j.choices?.[0];
       if (!ch) return;
@@ -188,7 +197,7 @@ export function openAIStreamToAnthropic(model: string): TransformStream<Uint8Arr
     (emit) => {
       start(emit);
       close(emit);
-      emit(ev("message_delta", { type: "message_delta", delta: { stop_reason: STOP[finish ?? "stop"] ?? "end_turn", stop_sequence: null }, usage: { input_tokens: tin, output_tokens: tout } }));
+      emit(ev("message_delta", { type: "message_delta", delta: { stop_reason: STOP[finish ?? "stop"] ?? "end_turn", stop_sequence: null }, usage: anthropicUsage(tin, tout, tcached) }));
       emit(ev("message_stop", { type: "message_stop" }));
     },
   );

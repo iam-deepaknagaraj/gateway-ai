@@ -1,3 +1,4 @@
+import { egressFetch } from "../lib/egress.js";
 /** How a credential is sent upstream. "bearer" = Authorization: Bearer, "api-key" = Azure-style api-key header, "x-api-key" = Anthropic-style header, "none" = nothing. */
 export type AuthMethod = "bearer" | "api-key" | "x-api-key" | "none";
 export const AUTH_METHODS: AuthMethod[] = ["bearer", "api-key", "x-api-key", "none"];
@@ -106,7 +107,7 @@ function providerSays(body: string): string {
 /** GET {baseUrl}/models. Throws UpstreamError on a non-2xx answer. */
 export async function fetchModelInfos(baseUrl: string, headers: Record<string, string>): Promise<ModelInfo[]> {
   if (baseUrl.includes("models.github.ai")) throw new UpstreamError(410, "GitHub Models was shut down on July 30, 2026, so no token will work. Delete this provider.");
-  const r = await fetch(`${trimUrl(baseUrl)}/models`, { headers, signal: AbortSignal.timeout(8000) });
+  const r = await egressFetch(`${trimUrl(baseUrl)}/models`, { headers, signal: AbortSignal.timeout(8000) });
   if (!r.ok) {
     const text = (await r.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ");
     throw new UpstreamError(r.status, r.status === 401 || r.status === 403 ? `Key rejected (HTTP ${r.status})${providerSays(text)}` : `HTTP ${r.status}${text ? `: ${text}` : ""}`);

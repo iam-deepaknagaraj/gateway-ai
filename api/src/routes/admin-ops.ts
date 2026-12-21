@@ -9,6 +9,7 @@ import { accountModels, accounts, gatewayKeys, providers, usageLogs } from "../d
 import { newGatewayKey, sha256 } from "../lib/crypto.js";
 import { buildBackup, listBackups, readBackupFile, restoreBackup, validateBackup, writeBackupFile } from "../lib/backup.js";
 import { keyUsage, monthSpend } from "../gateway/limits.js";
+import { MAX_PROFILE_PROMPT } from "../gateway/client-profile.js";
 
 const idParam = (c: { req: { param: (k: string) => string } }) => Number(c.req.param("id"));
 
@@ -16,11 +17,14 @@ const limits = {
   rpm: z.number().int().positive().nullable().optional(),
   dailyTokens: z.number().int().positive().nullable().optional(),
   dailyBudgetUsd: z.number().positive().nullable().optional(),
+  defaultModel: z.string().max(300).nullable().optional(),
   allowedModels: z.array(z.string().min(1)).nullable().optional(),
   expiresAt: z.string().datetime().nullable().optional(),
+  systemPrompt: z.string().max(MAX_PROFILE_PROMPT).nullable().optional(), // a client profile: put in front of every request made with this key
 };
-const toRow = ({ expiresAt, allowedModels, ...rest }: { expiresAt?: string | null; allowedModels?: string[] | null; [k: string]: unknown }) => ({
+const toRow = ({ expiresAt, allowedModels, systemPrompt, ...rest }: { expiresAt?: string | null; allowedModels?: string[] | null; systemPrompt?: string | null; [k: string]: unknown }) => ({
   ...rest,
+  ...(systemPrompt !== undefined ? { systemPrompt: systemPrompt?.trim() ? systemPrompt.trim() : null } : {}),
   ...(expiresAt !== undefined ? { expiresAt: expiresAt ? new Date(expiresAt) : null } : {}),
   ...(allowedModels !== undefined ? { allowedModels: allowedModels && allowedModels.length ? allowedModels : null } : {}),
 });

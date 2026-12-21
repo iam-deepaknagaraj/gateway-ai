@@ -94,7 +94,7 @@ describe("migrations", () => {
     const first = await runMigrations(c, d);
     expect(first.baselined).toBe(false);
     const { rows } = await c.query<{ n: number }>(`select count(*)::int as n from information_schema.tables where table_schema='public'`);
-    expect(rows[0].n).toBe(13);
+    expect(rows[0].n).toBe(26); // 13 original tables + the 12 added by redesign phase 1 (catalog, quota ledger, chains) + idempotency claims (phase 5)
     await runMigrations(c, d); // second run: nothing to do, no error
     await c.close();
   });

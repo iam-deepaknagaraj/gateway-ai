@@ -13,6 +13,7 @@ import { SelectField, TextField } from "@/components/form-fields"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Pager, usePaged } from "@/components/pager"
 import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -88,6 +89,7 @@ export function UsersPanel() {
     onError,
   })
   const isAdmin = me.data?.role === "admin"
+  const paged = usePaged(users.data ?? [])
   const remove = useMutation({
     mutationFn: (id: number) => api(`/api/users/${id}`, { method: "DELETE" }),
     onSuccess: () => {
@@ -115,7 +117,7 @@ export function UsersPanel() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.data?.map((u) => (
+              {paged.rows.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell className="font-medium">
                     {u.username} {me.data?.id === u.id && <Badge variant="secondary">you</Badge>}{" "}
@@ -157,6 +159,7 @@ export function UsersPanel() {
               ))}
             </TableBody>
           </Table>
+          <Pager {...paged.pager} />
         </CardContent>
       </Card>
       {open && <NewUserDialog onClose={() => setOpen(false)} />}

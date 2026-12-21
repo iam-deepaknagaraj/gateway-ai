@@ -1,13 +1,17 @@
+import { Compare } from "@/components/compare"
+import { HashTabs } from "@/components/hash-tabs"
+import { PromptLibrary } from "@/components/prompts"
 import { motion } from "framer-motion"
 import { EASE } from "@/lib/motion"
 import { useEffect, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { Plus, SlidersHorizontal, Sparkles } from "lucide-react"
+import { History, Plus, SlidersHorizontal, Sparkles } from "lucide-react"
 import { API, authHeaders, errorMessage } from "@/lib/api"
 import { useModels } from "@/lib/queries"
 import { modelKinds } from "@/lib/model-kinds"
 import { extractSources, loadSessions, mergeSources, newSession, saveSessions, uid, type ChatMeta, type ChatMsg, type ChatSession, type ChatStep } from "@/lib/chat-store"
+import { ChatHistory } from "@/components/chat/history"
 import { Composer } from "@/components/chat/composer"
 import { MessageView } from "@/components/chat/message"
 import { SavedPrompts } from "@/components/chat/saved-prompts"
@@ -31,6 +35,8 @@ function ChatView() {
   const [activeId, setActiveId] = useState(() => sessions[0].id)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
+  const [panel, setPanel] = useState(true) // the settings column on wide screens
+  const [historyOpen, setHistoryOpen] = useState(false) // the history dialog on narrow screens
   const abort = useRef<AbortController | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -66,9 +72,25 @@ function ChatView() {
 
   function startNew() {
     if (!active.msgs.length) return // already blank
+    const blank = sessions.find((x) => !x.msgs.length)
+    if (blank) return setActiveId(blank.id)
     const s = newSession(active.model)
     setSessions((cur) => [s, ...cur])
     setActiveId(s.id)
+  }
+  function openChat(id: string) {
+    stick.current = true
+    setActiveId(id)
+    setHistoryOpen(false)
+    requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }))
+  }
+  function deleteChat(id: string) {
+    if (busyId === id) abort.current?.abort()
+    const rest = sessions.filter((x) => x.id !== id)
+    const next = rest.length ? rest : [newSession(active.model)]
+    setSessions(next)
+    saveSessions(next)
+    if (id === active.id) setActiveId(next[0].id)
   }
   /** Send the conversation so far plus a new user turn (or just regenerate the last reply). */
   async function run(sessionId: string, history: ChatMsg[]) {
@@ -139,7 +161,7 @@ function ChatView() {
             else if (ev.type === "fail") step({ kind: "fail", provider: ev.provider, text: `${ev.provider} · ${ev.model} failed (HTTP ${ev.status}${ev.message ? `: ${ev.message}` : ""})${ev.more ? ". Switching to the next model" : ""}` })
             else if (ev.type === "answer") {
               step({ kind: "answer", provider: ev.provider, text: `Answering with ${ev.provider} · ${ev.model} (account "${ev.account}")` })
-              Object.assign(meta, { provider: ev.provider, model: ev.model, account: String(ev.accountId), accountLabel: ev.account, fallbacks: String(ev.attempt - 1), asked: sess.model })
+              Object.assign(meta, { provider: ev.provider, model: ev.model, account: String(ev.accountId), accountLabel: ev.account, requestId: ev.requestId, fallbacks: String(ev.attempt - 1), asked: sess.model })
             } else if (ev.type === "error") throw new Error(ev.message ?? "request failed")
             continue
           }
@@ -212,18 +234,30 @@ function ChatView() {
   )
 
   return (
-    <div className="flex h-[calc(100svh-9rem)] min-h-[30rem] gap-4">
-      <section className="flex min-w-0 flex-1 flex-col rounded-2xl border bg-card">
-        <header className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
-          <div className="flex items-center gap-1">
+    <div className="flex h-[calc(100svh-8.5rem)] sm:h-[calc(100svh-9.5rem)] lg:h-[calc(100svh-7rem)] min-h-[30rem] border bg-card">
+      <aside className="hidden w-60 shrink-0 flex-col border-r md:flex" aria-label="Chat history">
+        <div className="flex min-h-12 items-center border-b px-3 font-semibold">History</div>
+        <ChatHistory sessions={sessions} activeId={active.id} onOpen={openChat} onDelete={deleteChat} />
+      </aside>
+
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="flex min-h-12 items-center justify-between gap-2 border-b px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button variant="ghost" size="icon" className="md:hidden" aria-label="Chat history" onClick={() => setHistoryOpen(true)}>
+              <History />
+            </Button>
+            <span className="text-xs text-muted-foreground max-sm:hidden">Model</span>
             <ModelPicker models={list} value={active.model} onChange={(m) => patch(active.id, { model: m })} />
           </div>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="sm" aria-label="New chat" onClick={startNew}>
+            <Button variant="outline" size="sm" aria-label="New chat" onClick={startNew} disabled={empty}>
               <Plus /> New chat
             </Button>
             <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Chat settings" onClick={() => setSettings(true)}>
               <SlidersHorizontal />
+            </Button>
+            <Button variant="ghost" size="sm" className="hidden lg:inline-flex" aria-pressed={panel} onClick={() => setPanel(!panel)}>
+              <SlidersHorizontal /> {panel ? "Hide settings" : "Settings"}
             </Button>
           </div>
         </header>
@@ -239,18 +273,21 @@ function ChatView() {
         >
           {empty ? (
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-4 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full border bg-background">
+              <div className="flex size-12 items-center justify-center border bg-background">
                 <Sparkles className="size-5" />
               </div>
-              <h2 className="text-2xl font-semibold tracking-tight">{noModels ? "No models yet" : "What can I help with?"}</h2>
+              <div>
+                <h2 className="text-2xl font-semibold tracking-tight">{noModels ? "No models yet" : "What can I help with?"}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{noModels ? "Add a key and its models show up here." : "Pick a model above, then type or start with one of these."}</p>
+              </div>
               {noModels ? (
                 <Link to="/keys" className={cn(buttonVariants({ variant: "outline" }))}>
                   Add a key
                 </Link>
               ) : (
-                <div className="grid w-full gap-2 sm:grid-cols-2">
+                <div className="grid w-full border-t border-l sm:grid-cols-2">
                   {SUGGESTIONS.map((s) => (
-                    <Button key={s} variant="outline" className="h-auto justify-start rounded-xl px-3 py-2.5 text-left font-normal whitespace-normal" disabled={!active.model} onClick={() => send(s, [])}>
+                    <Button key={s} variant="ghost" className="h-auto justify-start border-0 border-r border-b border-border px-3 py-3 text-left font-normal whitespace-normal" disabled={!active.model} onClick={() => send(s, [])}>
                       {s}
                     </Button>
                   ))}
@@ -268,19 +305,35 @@ function ChatView() {
           )}
         </div>
 
-        <div className="mx-auto w-full max-w-3xl px-3 pb-3">
-          <Composer disabled={!active.model} busy={busy} onSend={send} onStop={() => abort.current?.abort()} placeholder={active.model ? "Message the gateway" : "Choose a model first"} />
+        <div className="border-t">
+        <div className="mx-auto w-full max-w-3xl px-3 py-3">
+          <Composer disabled={!active.model || (!!busyId && !busy)} busy={busy} onSend={send} onStop={() => abort.current?.abort()} placeholder={active.model ? "Message the gateway" : "Choose a model first"} />
           <p className="pt-1.5 text-center text-xs text-muted-foreground">Answered by the best model that works right now, with fallback. Replies can be wrong; check anything important.</p>
+        </div>
         </div>
       </section>
 
-      <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl border bg-card p-4 lg:flex xl:w-80" aria-label="Chat settings">
-        <div className="flex items-center gap-2 font-medium">
-          <SlidersHorizontal className="size-4" /> Chat settings
-        </div>
-        <p className="-mt-2 text-xs text-muted-foreground">Applies to this conversation.</p>
-        {settingsFields("pg-side")}
-      </aside>
+      {panel && (
+        <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-4 lg:flex xl:w-80" aria-label="Chat settings">
+          <div>
+            <div className="font-semibold">Chat settings</div>
+            <p className="text-xs text-muted-foreground">Applies to this conversation.</p>
+          </div>
+          {settingsFields("pg-side")}
+        </aside>
+      )}
+
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="flex max-h-[80svh] flex-col">
+          <DialogHeader icon={<History />}>
+            <DialogTitle>Chat history</DialogTitle>
+            <DialogDescription>Open an earlier conversation.</DialogDescription>
+          </DialogHeader>
+          <div className="flex h-[55svh] flex-col border">
+            <ChatHistory sessions={sessions} activeId={active.id} onOpen={openChat} onDelete={deleteChat} />
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={settings} onOpenChange={setSettings}>
         <DialogContent>
@@ -304,7 +357,13 @@ export function PlaygroundPage() {
   return (
     <>
       <h1 className="sr-only">Playground</h1>
-      <ChatView />
+      <HashTabs
+        tabs={[
+          { id: "chat", label: "Chat", content: <ChatView /> },
+          { id: "compare", label: "Compare", content: <Compare /> },
+          { id: "prompts", label: "Prompts", content: <PromptLibrary /> },
+        ]}
+      />
     </>
   )
 }

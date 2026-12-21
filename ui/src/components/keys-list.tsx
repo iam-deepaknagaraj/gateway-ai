@@ -1,6 +1,8 @@
+import { PromptSelect } from "@/components/prompts"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
@@ -10,12 +12,11 @@ import { api, fmtNum, fmtTime, fmtUsd, onError } from "@/lib/api"
 import { useInvalidate, useKeys } from "@/lib/queries"
 import type { GatewayKey } from "@/lib/api-types"
 import { ConfirmDialog, copy, EmptyState } from "@/components/common"
-import { TextField } from "@/components/form-fields"
+import { TextareaField, TextField } from "@/components/form-fields"
 import { SearchPicker } from "@/components/search-picker"
 import { useModelOptions } from "@/lib/model-options"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -33,6 +34,8 @@ const schema = z.object({
   dailyTokens: num("Daily tokens"),
   dailyBudgetUsd: num("Daily budget", false),
   allowedModels: z.string(),
+  defaultModel: z.string(),
+  systemPrompt: z.string().max(8000, "Keep the prompt under 8,000 characters"),
   expiresAt: z.string().refine((v) => v === "" || !Number.isNaN(Date.parse(v)), "Use a date like 2027-01-31"),
 })
 type Form = z.infer<typeof schema>
@@ -44,6 +47,8 @@ const toBody = (v: Form) => ({
   dailyTokens: n(v.dailyTokens),
   dailyBudgetUsd: n(v.dailyBudgetUsd),
   allowedModels: v.allowedModels.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean),
+  systemPrompt: v.systemPrompt.trim() ? v.systemPrompt.trim() : null,
+  defaultModel: v.defaultModel || null,
   expiresAt: v.expiresAt ? new Date(`${v.expiresAt}T23:59:59`).toISOString() : null,
 })
 
@@ -58,12 +63,16 @@ function KeyDialog({ editing, onClose }: { editing: GatewayKey | null; onClose: 
       dailyTokens: editing?.dailyTokens?.toString() ?? "",
       dailyBudgetUsd: editing?.dailyBudgetUsd?.toString() ?? "",
       allowedModels: editing?.allowedModels?.join("\n") ?? "",
+      systemPrompt: editing?.systemPrompt ?? "",
+      defaultModel: editing?.defaultModel ?? "",
       expiresAt: editing?.expiresAt ? editing.expiresAt.slice(0, 10) : "",
     },
   })
   const options = useModelOptions()
   const picked = useWatch({ control: form.control, name: "allowedModels" }).split("\n").filter(Boolean)
   const setPicked = (list: string[]) => form.setValue("allowedModels", list.join("\n"), { shouldDirty: true })
+  const defaultModel = useWatch({ control: form.control, name: "defaultModel" })
+  const prompt = useWatch({ control: form.control, name: "systemPrompt" })
   const save = useMutation({
     mutationFn: (v: Form): Promise<{ name: string; key?: string }> => (editing ? api<{ name: string }>(`/api/keys/${editing.id}`, { method: "PATCH", json: toBody(v) }) : api<{ name: string; key: string }>("/api/keys", { method: "POST", json: toBody(v) })),
     onSuccess: (r) => {
@@ -135,6 +144,13 @@ function KeyDialog({ editing, onClose }: { editing: GatewayKey | null; onClose: 
               )}
               <p className="text-xs text-muted-foreground">{picked.length ? "The key can use only what is shown here." : "Nothing chosen: the key can use every model, and its model list shows your routes."}</p>
             </div>
+            <div className="space-y-2">
+              <Label>What "auto" means for this key (optional)</Label>
+              <SearchPicker options={[{ value: "", label: "The usual auto" }, ...options.filter((o) => o.value !== "auto")]} value={defaultModel} onChange={(m) => form.setValue("defaultModel", m, { shouldDirty: true })} title="Model or route for auto" ariaLabel="Default model" />
+              <p className="text-xs text-muted-foreground">Gives a project its own routing chain: apps keep asking for auto.</p>
+            </div>
+            <PromptSelect current={prompt} onPick={(text) => form.setValue("systemPrompt", text, { shouldDirty: true })} />
+            <TextareaField control={form.control} name="systemPrompt" label="Instructions for this client (optional)" rows={3} placeholder="You are the support assistant for Acme. Answer briefly." description="A client profile: added as the first system message of every request made with this key, whatever the app sends." />
             <TextField control={form.control} name="expiresAt" label="Expires on" placeholder="2027-01-31" description="Optional. The key stops working at the end of that day." />
             <DialogFooter>
               <Button variant="outline" onClick={onClose}>
@@ -166,11 +182,56 @@ function Meter({ label, used, cap, fmt }: { label: string; used: number; cap: nu
   )
 }
 
+type ReportRow = { model: string; requests: number; errors: number; tokens: number; cost: number }
+
+function ReportDialog({ of, onClose }: { of: GatewayKey; onClose: () => void }) {
+  const q = useQuery({ queryKey: ["key-report", of.id], queryFn: () => api<ReportRow[]>(`/api/keys/${of.id}/report`) })
+  const rows = q.data ?? []
+  const sum = (f: (r: ReportRow) => number) => rows.reduce((t, r) => t + f(r), 0)
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader icon={<KeyRound />}>
+          <DialogTitle>Report: {of.name}</DialogTitle>
+          <DialogDescription>
+            The last 30 days: {fmtNum(sum((r) => r.requests))} requests, {fmtNum(sum((r) => r.tokens))} tokens, ${sum((r) => r.cost).toFixed(2)} estimated cost.
+          </DialogDescription>
+        </DialogHeader>
+        {rows.length ? (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Model</TableHead>
+                <TableHead className="text-right">Requests</TableHead>
+                <TableHead className="text-right">Errors</TableHead>
+                <TableHead className="text-right">Tokens</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.model}>
+                  <TableCell className="font-mono text-xs break-all whitespace-normal">{r.model}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(r.requests)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(r.errors)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtNum(r.tokens)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <p className="text-sm text-muted-foreground">{q.isLoading ? "Loading…" : "No requests with this key yet."}</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function KeysList() {
   const invalidate = useInvalidate()
   const keys = useKeys()
   const [dialog, setDialog] = useState<{ editing: GatewayKey | null } | null>(null)
   const [del, setDel] = useState<GatewayKey | null>(null)
+  const [report, setReport] = useState<GatewayKey | null>(null)
   const revoke = useMutation({
     mutationFn: (id: number) => api(`/api/keys/${id}`, { method: "DELETE" }),
     onSuccess: () => {
@@ -190,12 +251,12 @@ export function KeysList() {
       {keys.data?.length === 0 ? (
         <EmptyState title="No gateway keys" hint="Create one, then point any OpenAI-compatible app at this gateway." />
       ) : (
-        <div className="grid gap-3">
+        <div className="divide-y border bg-card">
           {keys.data?.map((k) => {
             const expired = !!k.expiresAt && new Date(k.expiresAt).getTime() <= Date.now()
             return (
-              <Card key={k.id} className={k.revokedAt ? "opacity-60" : ""}>
-                <CardContent className="space-y-3">
+              <div key={k.id} className={k.revokedAt ? "opacity-60" : ""}>
+                <div className="space-y-3 p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-semibold">{k.name}</span>
                     {k.revokedAt ? <Badge variant="outline">Revoked {fmtTime(k.revokedAt)}</Badge> : expired ? <Badge variant="destructive">Expired</Badge> : <Badge variant="secondary">Active</Badge>}
@@ -215,6 +276,9 @@ export function KeysList() {
                       </Badge>
                     )}
                     <span className="ml-auto flex items-center gap-1">
+                      <Button variant="ghost" size="sm" onClick={() => setReport(k)}>
+                        <ListChecks /> Report
+                      </Button>
                       {!k.revokedAt && (
                         <>
                           <Button variant="ghost" size="sm" onClick={() => setDialog({ editing: k })}>
@@ -263,8 +327,8 @@ export function KeysList() {
                       <Wallet className="size-3.5" /> No limits set. Use "Limits" to cap requests, tokens, spend or which models this key can use.
                     </p>
                   )}
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             )
           })}
         </div>
@@ -279,6 +343,7 @@ export function KeysList() {
         pending={revoke.isPending}
         onConfirm={() => del && revoke.mutate(del.id)}
       />
+      {report && <ReportDialog of={report} onClose={() => setReport(null)} />}
     </>
   )
 }

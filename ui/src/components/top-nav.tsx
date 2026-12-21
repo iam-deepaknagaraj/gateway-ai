@@ -1,6 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router"
-import { motion } from "framer-motion"
-import { Wordmark } from "@/components/logo"
+import { Boxes, ChartColumn, KeyRound, MessageSquare, Plug, Settings } from "lucide-react"
+import { Logo, Wordmark } from "@/components/logo"
 import { cn } from "@/lib/utils"
 
 /**
@@ -10,12 +10,12 @@ import { cn } from "@/lib/utils"
 const within = (path: string, base: string) => path === base || (base !== "/" && path.startsWith(`${base}/`))
 
 export const TOP_NAV = [
-  { to: "/models", label: "Models", also: [] },
-  { to: "/playground", label: "Playground", also: [] },
-  { to: "/keys", label: "Keys", also: [] },
-  { to: "/agents", label: "Agents", also: [] },
-  { to: "/analytics", label: "Analytics", also: [] },
-  { to: "/settings", label: "Settings", also: [] },
+  { to: "/models", label: "Models", icon: Boxes, also: [] },
+  { to: "/playground", label: "Playground", icon: MessageSquare, also: [] },
+  { to: "/keys", label: "Keys", icon: KeyRound, also: [] },
+  { to: "/agents", label: "Agents", icon: Plug, also: [] },
+  { to: "/analytics", label: "Analytics", icon: ChartColumn, also: [] },
+  { to: "/settings", label: "Settings", icon: Settings, also: [] },
 ] as const
 
 /** Which top-bar item owns this page. Where two items could claim a page, the earlier one in the list wins its own `to`. */
@@ -26,22 +26,29 @@ export function topNavActive(path: string) {
   return TOP_NAV.find((i) => i.also.some((base) => within(first, base)))?.to
 }
 
-export function TopNav({ className }: { className?: string }) {
+/** The menu as a column. `compact` shows the icons only; `onNavigate` lets the phone drawer close itself. */
+export function SideNav({ compact, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
   const path = useRouterState({ select: (st) => st.location.pathname })
   const active = topNavActive(path)
   return (
-    <nav aria-label="Main" className={cn("flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}>
-      {TOP_NAV.map(({ to, label }) => {
+    <nav aria-label="Main" className="flex flex-col">
+      {TOP_NAV.map(({ to, label, icon: Icon }) => {
         const here = to === active
         return (
           <Link
             key={label}
             to={to}
+            onClick={onNavigate}
             aria-current={here ? "page" : undefined}
-            className={cn("relative shrink-0 rounded-lg px-3 py-2 text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", here && "font-medium text-foreground")}
+            title={compact ? label : undefined}
+            className={cn(
+              "flex h-11 items-center gap-3 border-l-2 border-l-transparent px-4 text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+              compact && "justify-center px-0",
+              here && "border-l-primary bg-muted font-medium text-foreground",
+            )}
           >
-            {label}
-            {here && <motion.span layoutId="top-nav-line" className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-action" transition={{ type: "spring", stiffness: 500, damping: 40 }} />}
+            <Icon aria-hidden className={cn("size-4 shrink-0", here && "text-primary")} />
+            <span className={cn("truncate", compact && "sr-only")}>{label}</span>
           </Link>
         )
       })}
@@ -49,10 +56,10 @@ export function TopNav({ className }: { className?: string }) {
   )
 }
 
-export function TopNavBrand() {
+export function TopNavBrand({ compact }: { compact?: boolean }) {
   return (
-    <Link to="/" aria-label="Gateway" className="shrink-0 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-      <Wordmark className="h-6" />
+    <Link to="/" aria-label="Gateway" className="flex min-w-0 shrink-0 items-center outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      {compact ? <Logo className="h-4" /> : <Wordmark className="h-6" />}
     </Link>
   )
 }

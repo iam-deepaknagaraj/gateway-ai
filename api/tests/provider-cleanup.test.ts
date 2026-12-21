@@ -46,3 +46,35 @@ describe("providers that need no key", () => {
     expect(await addKeylessProviders()).toHaveLength(0); // only once
   });
 });
+
+describe("keyless providers across versions", () => {
+  it("an install from before per-preset memory is not given back what it removed, but unsynced accounts are found", async () => {
+    const { db } = await import("../src/db/client.js");
+    const { appSettings, providers: provTable } = await import("../src/db/schema.js");
+    const { addKeylessProviders, unsyncedKeylessAccounts, keylessPresets } = await import("../src/db/maintenance.js");
+    const { eq } = await import("drizzle-orm");
+    // pretend: the old single flag, and Kilo removed by the user
+    await db.delete(appSettings).where(eq(appSettings.key, "keyless-providers-seeded"));
+    await db.insert(appSettings).values({ key: "keyless-providers-added", value: "1" }).onConflictDoNothing();
+    const kilo = keylessPresets().find((p) => p.id === "kilo")!;
+    await db.delete(provTable).where(eq(provTable.baseUrl, kilo.baseUrl));
+    expect(await addKeylessProviders()).toHaveLength(0);
+    expect(((await (await app.request("/api/providers")).json()) as { name: string }[]).some((p) => p.name === kilo.name)).toBe(false);
+    // the accounts the seeding made have never fetched their models
+    expect((await unsyncedKeylessAccounts()).length).toBeGreaterThan(0);
+  });
+  it("picks up a keyless preset that a later version adds", async () => {
+    const { db } = await import("../src/db/client.js");
+    const { appSettings } = await import("../src/db/schema.js");
+    const { addKeylessProviders, keylessPresets } = await import("../src/db/maintenance.js");
+    const { eq } = await import("drizzle-orm");
+    const row = (await db.select().from(appSettings).where(eq(appSettings.key, "keyless-providers-seeded")))[0]!;
+    const ids = (JSON.parse(row.value) as string[]).filter((i) => i !== "pollinations"); // as if this one were new
+    await db.update(appSettings).set({ value: JSON.stringify(ids) }).where(eq(appSettings.key, "keyless-providers-seeded"));
+    const pol = keylessPresets().find((p) => p.id === "pollinations")!;
+    const { providers: provTable } = await import("../src/db/schema.js");
+    await db.delete(provTable).where(eq(provTable.baseUrl, pol.baseUrl));
+    expect(await addKeylessProviders()).toHaveLength(1);
+    expect(await addKeylessProviders()).toHaveLength(0);
+  });
+});

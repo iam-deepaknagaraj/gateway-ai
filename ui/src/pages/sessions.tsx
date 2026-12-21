@@ -5,9 +5,9 @@ import { api, fmtNum, fmtTime } from "@/lib/api"
 import type { LogRow } from "@/lib/api-types"
 import { explain } from "@/lib/explain"
 import { EmptyState, SubHeader } from "@/components/common"
+import { Pager, usePaged } from "@/components/pager"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 
@@ -67,16 +67,16 @@ export function SessionsView() {
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => api<Session[]>("/api/sessions"), refetchInterval: 10_000 })
   const [open, setOpen] = useState<Session | null>(null)
   const rows = sessions.data ?? []
+  const paged = usePaged(rows)
   return (
     <>
       <SubHeader description="Each conversation from your editors and apps over the last 7 days, with every call it made. A pause of 30 minutes starts a new one." />
       {sessions.data && !rows.length ? (
         <EmptyState title="No sessions yet" hint="Requests sent from now on are grouped here." />
       ) : (
-        <Card>
-          <CardContent className="px-0">
+        <div className="border bg-card">
             <ul className="divide-y">
-              {rows.map((s) => (
+              {paged.rows.map((s) => (
                 <li key={s.first}>
                   <Button variant="ghost" className="h-auto w-full justify-start gap-3 rounded-none px-4 py-3 text-left font-normal" onClick={() => setOpen(s)}>
                     <span className="min-w-0 flex-1">
@@ -98,8 +98,8 @@ export function SessionsView() {
                 </li>
               ))}
             </ul>
-          </CardContent>
-        </Card>
+          <Pager {...paged.pager} />
+        </div>
       )}
       {open && <Timeline session={open} onClose={() => setOpen(null)} />}
     </>

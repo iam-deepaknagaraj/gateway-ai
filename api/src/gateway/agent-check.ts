@@ -8,6 +8,7 @@ import { accountModels, accounts, providers, routeTargets, routes } from "../db/
 import { decrypt } from "../lib/crypto.js";
 import { getAdapter } from "../providers/registry.js";
 import { repairReply } from "./tool-repair.js";
+import { withAccountProxy } from "../lib/egress.js";
 
 export type AgentResult = { status: "ok" | "fail" | null; note: string };
 
@@ -57,7 +58,7 @@ export async function testAgent(accountId: number, model: string): Promise<Agent
   if (!prov) return null;
   let out: AgentResult;
   try {
-    const res = await getAdapter(prov.type).chat({ baseUrl: prov.baseUrl, apiKey: decrypt(acc.encryptedCredential), auth: acc.authMethod, model, body: probeBody(), signal: AbortSignal.timeout(60_000) });
+    const res = await withAccountProxy(acc, () => getAdapter(prov.type).chat({ baseUrl: prov.baseUrl, apiKey: decrypt(acc.encryptedCredential), auth: acc.authMethod, model, body: probeBody(), signal: AbortSignal.timeout(60_000) }));
     const text = await res.text();
     let body: unknown = null;
     try {

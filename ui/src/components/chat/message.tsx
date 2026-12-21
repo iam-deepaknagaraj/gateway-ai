@@ -3,6 +3,7 @@ import { Brain, Check, ChevronDown, CircleX, Copy, Globe, ImageIcon, RefreshCw, 
 import { useState } from "react"
 import { Markdown } from "@/components/chat/markdown"
 import { ProviderLogo } from "@/components/provider-logo"
+import { Rate } from "@/components/rate"
 import { Button } from "@/components/ui/button"
 import type { ChatMsg, ChatSource, ChatStep } from "@/lib/chat-store"
 import { cn } from "@/lib/utils"
@@ -144,6 +145,7 @@ export function MessageView({ msg, streaming, canRegenerate, onRegenerate }: { m
                 <RefreshCw />
               </Button>
             )}
+            {!msg.error && msg.meta?.requestId && <Rate requestId={msg.meta.requestId} value={msg.meta.rating} onRated={(v) => (msg.meta!.rating = v)} />}
             {(msg.steps?.length || msg.thinking) && (
               <Button variant="ghost" size="xs" aria-expanded={details} onClick={() => setDetails(!details)}>
                 How this was answered <ChevronDown className={cn("transition-transform", details && "rotate-180")} />

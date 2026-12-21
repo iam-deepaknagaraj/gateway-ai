@@ -1,4 +1,3 @@
-import { Stagger } from "@/components/motion"
 import { Capacity } from "@/components/capacity"
 import { SavingsCard, type Savings } from "@/components/savings-card"
 import { SpeedCard, type Speed } from "@/components/speed-card"
@@ -10,6 +9,7 @@ import { Download } from "lucide-react"
 import { api, fmtNum, fmtUsd } from "@/lib/api"
 import { EmptyState, SubHeader } from "@/components/common"
 import { Button } from "@/components/ui/button"
+import { Pager, usePaged } from "@/components/pager"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -52,6 +52,7 @@ const RANGES = [
   { value: "1", label: "24 hours" },
   { value: "7", label: "7 days" },
   { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
   { value: "0", label: "All time" },
 ]
 
@@ -62,13 +63,11 @@ const OUT = "bg-[#eb6834] dark:bg-[#d95926]"
 
 function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <Card>
-      <CardContent>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-        <div className="text-xs text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
+    <div className="p-4">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+      <div className="text-xs text-muted-foreground">{hint}</div>
+    </div>
   )
 }
 
@@ -123,8 +122,10 @@ type Line = Sums & { key: string; name: string; sub: string }
 
 function Breakdown({ first, rows }: { first: string; rows: Line[] }) {
   const all = rows.reduce((s, r) => s + total(r), 0)
+  const paged = usePaged(rows, first)
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted-foreground">Nothing in this period.</p>
   return (
+    <>
     <Table>
       <TableHeader>
         <TableRow>
@@ -139,7 +140,7 @@ function Breakdown({ first, rows }: { first: string; rows: Line[] }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((r) => (
+        {paged.rows.map((r) => (
           <TableRow key={r.key}>
             <TableCell className="max-w-72">
               <div className="truncate font-medium" title={r.name}>
@@ -158,6 +159,8 @@ function Breakdown({ first, rows }: { first: string; rows: Line[] }) {
         ))}
       </TableBody>
     </Table>
+    <Pager {...paged.pager} />
+    </>
   )
 }
 
@@ -170,6 +173,52 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
   a.download = name
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/** Requests, errors and tokens per provider, added up from its keys. */
+function ProviderBreakdown({ accounts }: { accounts: Report["accounts"] }) {
+  const by = new Map<string, Sums>()
+  for (const a of accounts) {
+    const t = by.get(a.provider) ?? { requests: 0, ok: 0, tokensIn: 0, tokensOut: 0, cost: 0 }
+    for (const k of Object.keys(t) as (keyof Sums)[]) t[k] += a.used[k]
+    by.set(a.provider, t)
+  }
+  const rows = [...by].filter(([, s]) => s.requests > 0).sort((x, y) => y[1].requests - x[1].requests)
+  const paged = usePaged(rows)
+  if (rows.length === 0) return null
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>By provider</CardTitle>
+        <CardDescription>Requests that came back with an error count against the provider that answered.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Provider</TableHead>
+              <TableHead className="text-right">Requests</TableHead>
+              <TableHead className="text-right">Errors</TableHead>
+              <TableHead className="text-right">Tokens in</TableHead>
+              <TableHead className="text-right">Tokens out</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {paged.rows.map(([name, s]) => (
+              <TableRow key={name}>
+                <TableCell className="font-medium">{name}</TableCell>
+                <TableCell className="text-right tabular-nums">{fmtNum(s.requests)}</TableCell>
+                <TableCell className={cn("text-right tabular-nums", s.requests - s.ok > 0 && "text-red-600 dark:text-red-400")}>{fmtNum(s.requests - s.ok)}</TableCell>
+                <TableCell className="text-right tabular-nums">{compact(s.tokensIn)}</TableCell>
+                <TableCell className="text-right tabular-nums">{compact(s.tokensOut)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        <Pager {...paged.pager} />
+      </CardContent>
+    </Card>
+  )
 }
 
 export function UsageView() {
@@ -235,58 +284,77 @@ export function UsageView() {
       {q.isError && !r && <EmptyState title="Could not load the report" hint={q.error instanceof Error ? q.error.message : "Try again."} />}
       {r && (
         <>
-          <Stagger each className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mb-4 grid grid-cols-2 divide-x divide-y border bg-card lg:grid-cols-4 lg:divide-y-0">
             <Stat label="Total tokens" value={compact(total(r.totals))} hint={`${fmtNum(total(r.totals))} exactly`} />
             <Stat label="Sent / received" value={`${compact(r.totals.tokensIn)} / ${compact(r.totals.tokensOut)}`} hint="input / output" />
             <Stat label="Requests" value={fmtNum(r.totals.requests)} hint={`${fmtNum(r.totals.requests - r.totals.ok)} failed`} />
             <Stat label="Estimated cost" value={fmtUsd(r.totals.cost)} hint={r.totals.unpriced ? `${fmtNum(r.totals.unpriced)} requests have no known price` : "from model prices"} />
-          </Stagger>
+          </div>
 
-          {r.speed && r.speed.n > 0 && <SpeedCard speed={r.speed} />}
-          {r.savings && r.savings.tokens > 0 && <SavingsCard savings={r.savings} range={days === "0" ? "of all time" : `in the last ${RANGES.find((x) => x.value === days)?.label.toLowerCase() ?? ""}`} />}
+          <Tabs defaultValue="overview">
+            <TabsList className="mb-3">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="breakdown">Breakdown</TabsTrigger>
+              <TabsTrigger value="speed">Speed and savings</TabsTrigger>
+              <TabsTrigger value="capacity">Capacity</TabsTrigger>
+            </TabsList>
+            <TabsContent value="overview">
+              {!r.series.length && !r.accounts.some((a) => a.used.requests > 0) && <p className="border bg-card p-6 text-center text-sm text-muted-foreground">No requests in this period. Send one from the Playground and it shows up here.</p>}
+              {!!r.series.length && <Timeline series={r.series} unit={r.unit} />}
 
-          {r.parts && r.parts.requests > 0 && (
-            <Card className="mb-4">
-              <CardHeader>
-                <CardTitle>Where your input tokens go</CardTitle>
-                <CardDescription>
-                  Estimated from {fmtNum(r.parts.requests)} successful requests, about {fmtNum(Math.round((r.parts.system + r.parts.tools + r.parts.history + r.parts.toolResults + r.parts.latest) / r.parts.requests))} tokens each.
-                  {!!r.parts.saved && ` Shortening old tool output left out about ${fmtNum(Math.round(r.parts.saved))} more.`}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <TokenPartsList parts={r.parts} tips />
-              </CardContent>
-            </Card>
-          )}
+              <ProviderBreakdown accounts={r.accounts} />
+            </TabsContent>
+            <TabsContent value="breakdown">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Breakdown</CardTitle>
+                  <CardDescription>Every upstream attempt in the period. Providers that don't report token counts show 0.</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Tabs defaultValue="models">
+                    <TabsList>
+                      <TabsTrigger value="models">By model</TabsTrigger>
+                      <TabsTrigger value="accounts">By account</TabsTrigger>
+                      <TabsTrigger value="keys">By gateway key</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="models">
+                      <Breakdown first="Model" rows={models} />
+                    </TabsContent>
+                    <TabsContent value="accounts">
+                      <Breakdown first="Account" rows={byAccount} />
+                    </TabsContent>
+                    <TabsContent value="keys">
+                      <Breakdown first="Gateway key" rows={byKey} />
+                    </TabsContent>
+                  </Tabs>
+                </CardContent>
+              </Card>
+            </TabsContent>
+            <TabsContent value="speed">
+              {r.speed && r.speed.n > 0 && <SpeedCard speed={r.speed} />}
+              {r.savings && r.savings.tokens > 0 && <SavingsCard savings={r.savings} range={days === "0" ? "of all time" : `in the last ${RANGES.find((x) => x.value === days)?.label.toLowerCase() ?? ""}`} />}
 
-          <Capacity accounts={r.accounts} perRequest={r.totals.ok ? Math.round((r.totals.tokensIn + r.totals.tokensOut) / r.totals.ok) : null} />
-          {!!r.series.length && <Timeline series={r.series} unit={r.unit} />}
+              {r.parts && r.parts.requests > 0 && (
+                <Card className="mb-4">
+                  <CardHeader>
+                    <CardTitle>Where your input tokens go</CardTitle>
+                    <CardDescription>
+                      Estimated from {fmtNum(r.parts.requests)} successful requests, about {fmtNum(Math.round((r.parts.system + r.parts.tools + r.parts.history + r.parts.toolResults + r.parts.latest) / r.parts.requests))} tokens each.
+                      {!!r.parts.saved && ` Shortening old tool output left out about ${fmtNum(Math.round(r.parts.saved))} more.`}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <TokenPartsList parts={r.parts} tips />
+                  </CardContent>
+                </Card>
+              )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Breakdown</CardTitle>
-              <CardDescription>Every upstream attempt in the period. Providers that don't report token counts show 0.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Tabs defaultValue="models">
-                <TabsList>
-                  <TabsTrigger value="models">By model</TabsTrigger>
-                  <TabsTrigger value="accounts">By account</TabsTrigger>
-                  <TabsTrigger value="keys">By gateway key</TabsTrigger>
-                </TabsList>
-                <TabsContent value="models">
-                  <Breakdown first="Model" rows={models} />
-                </TabsContent>
-                <TabsContent value="accounts">
-                  <Breakdown first="Account" rows={byAccount} />
-                </TabsContent>
-                <TabsContent value="keys">
-                  <Breakdown first="Gateway key" rows={byKey} />
-                </TabsContent>
-              </Tabs>
-            </CardContent>
-          </Card>
+              {!(r.speed && r.speed.n > 0) && !(r.savings && r.savings.tokens > 0) && !(r.parts && r.parts.requests > 0) && <p className="border bg-card p-6 text-center text-sm text-muted-foreground">Nothing measured in this period.</p>}
+            </TabsContent>
+            <TabsContent value="capacity">
+              <Capacity accounts={r.accounts} perRequest={r.totals.ok ? Math.round((r.totals.tokensIn + r.totals.tokensOut) / r.totals.ok) : null} />
+            </TabsContent>
+          </Tabs>
         </>
       )}
     </>

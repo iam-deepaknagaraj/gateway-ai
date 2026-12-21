@@ -120,11 +120,61 @@ The strategy decides how the ranked list is ordered. `auto` follows it from the 
 | Smartest | The strongest models first, even if slower |
 | Fastest | The quickest answers first |
 | Most reliable | The models that fail least in your real requests first |
+| Custom | Your own mix of reliability, speed and intelligence (three numbers, normalised) |
 | Manual | The order `auto` has now is kept; switching models on or off does not reorder it |
 
 A conversation stays with the model that answered it for 30 minutes after its last reply. If that model is resting, over a limit or gone, another takes over and is told so.
 
 For a large request (over 8,000 tokens), your other tested free models with a big enough context wait behind the list's own, so an agent's long conversation still gets an answer when the large models are resting.
+
+### Routing engines
+
+Settings → Routing picks the engine. **Adaptive** (default) scores each model on its recent results (successes and failures from the last 7 days, newer counting more), its speed and its intelligence tier, then multiplies by how much quota is left and a penalty if it was recently rate limited. It tries up to 20 models within a time budget (default 45 s), rests a model or key that hits a limit, and can stop after a run of failures. **Classic** walks the ranked list from the top, five tries per request; choose it in Settings, or set `ROUTING_ENGINE=classic` for a server that has no saved choice yet. Settings: which key goes first when a model has several, where demotion starts (% quota left), the minimum share of score a nearly empty model keeps, an exploration share, and an optional busy-hours bias towards reliability.
+
+With Adaptive you can also send `auto:smart`, `auto:fast`, `auto:cheap`, `auto:reliable`, `auto:balanced`, or `auto:<chain>` for a chain you made on the Models page. Responses carry `x-routing-strategy` and a fallback trail. Under Classic these names are not offered.
+
+### Quota engine
+
+Each key's use is counted in four windows: requests and tokens per minute and per day, plus a monthly token budget. Limits come from the model catalog (published limits only; unknown means no limit is assumed). A model close to a limit is tried later; one that hits it rests until the window resets. Usage is counted from this gateway only.
+
+### Model catalog
+
+A signed file lists each model's rank, size and published free limits, with a source link and a check date for every number. Gateway verifies the signature and never accepts an older version. Updates are opt-in (Settings → Model catalog, "Check now", or an automatic twice-daily check you can switch on) and send nothing about you. Without a signing key on the server no downloaded catalog is applied, and the built-in data keeps working. The maintainer's tools are in `scripts/catalog-keys.mjs`.
+
+### Upkeep jobs, degraded mode and groups
+
+With the Adaptive engine two jobs run in the background. Every 15 seconds Gateway counts the providers that have at least one key able to serve; when fewer than half of three or more providers are usable for a minute, it enters **degraded mode** (no exploring, scored order only) and leaves it after two minutes above the line (`DEGRADED_HEALTHY_RATIO`, `DEGRADED_MIN_PROVIDERS`, `DEGRADED_ENTRY_GRACE_MS`, `DEGRADED_EXIT_GRACE_MS`). Every minute a **probe** asks up to three resting keys, whose rest was our own guess and is at least half served, whether they answer again (their model list is requested, which costs no quota) and ends the rest early if so (`COOLDOWN_PROBE_DISABLED=1` turns it off). Limits a provider dictated itself are never probed. An attempt that is still silent when the request's time budget (default 45 s) ends is cut off, but never sooner than 3 s into it, and no new attempt starts after that.
+
+**Groups** (Models page): one model name served by several providers. Add a group, then the same model from each provider that serves it; a request for the name is answered only by a member, never by another model. A route with the same name wins over a group.
+
+### Chains
+
+On the Models page you can make your own ordered lists of models and send `auto:<name>` to use one. A request tries them in order and falls back to the next on failure.
+
+### Prompt compression
+
+Settings → Prompt compression (off by default). Modes: lossless (whitespace, one-line JSON in tool results), standard (adds colour codes, progress bars and repeated lines), aggressive (long old tool output cut to start, end and error lines). The last user message is never touched, and a result is discarded if it grew the request, lost a number (lossless) or an error line (lossy). Send header `X-Gateway-Compress: off` to skip it for one request; the reply says what was saved in `x-gateway-compress`. Analytics → Savings shows the totals.
+
+### System date
+
+Settings → Prompt compression has "Tell the model today's date" (off by default). It adds one `Current date: YYYY-MM-DD (UTC).` line to the system message, even when compression is off. An `X-Gateway-Compress: off` header skips it for one request.
+
+### Fusion and decision routing
+
+`fusion` (or `merge/auto`) sends one request per panel model (by default one model from each provider on the route; Models → Fusion lets you choose two to five yourself), then a judge writes one answer; if the judge fails or times out you get the best draft. Requests that use tools are not fused. Decision routing (Models → Decision, needs Adaptive) asks a small model which preset suits each new message and remembers the answer for 30 minutes; if it is unsure or slow the request goes as Balanced.
+
+### Idempotency
+
+Add `Idempotency-Key: <unique value>` to a non-streaming chat request. A retry with the same key and body returns the first answer; the same key with a different body is refused with a 409.
+
+### Agent setup command
+
+```
+gateway-ai setup --list
+gateway-ai setup claude-code --key ar-... --model auto --dry-run
+```
+
+Writes the config for `claude-code`, `opencode`, `codex` or `aider` (the old file is backed up; running it twice changes nothing; a file it cannot safely edit is left alone and the change is printed). Other tools are listed with manual steps.
 
 ### Other API styles
 

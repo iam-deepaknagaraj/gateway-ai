@@ -40,9 +40,11 @@ const luminance = (hex: string) => {
 }
 
 // Real site icons downloaded by `npm run logos` into public/logos/<id>.png. The rest use the vector marks above.
-const LOGO_FILES = ["abacus","agnes","ai21","ai302","aihorde","aihubmix","aimlapi","anthropic","anyapi","apillmfree","arliai","asi1","atlascloud","baichuan","baseten","bazaarlink","berget","braintrust","byteplus","bytez","cerebras","chutes","cline","cloudflare-aig","cloudflare-workers","cloudrift","codestral","cohere","cometapi","cortecs","dashscope-cn","deepinfra","deepseek","digitalocean","dmxapi","dockermr","doubao","electronhub","fastrouter","featherless","fireworks","friendli","gemini","giteeai","github","glama","gmi","groq","hackclub","helicone","hpcai","huggingface","hunyuan","hyperbolic","inception","inclusionai","inferencenet","ionet","ionos","jan","jiekou","kilo","koboldcpp","krutrim","lemonade","lemonfox","litellm","lkeap","llm7","llmapi","llmgateway","lmstudio","localai","longcat","mancer","meta","mistral","moark","modelscope","morph","naga","nanogpt","naver","navy","nebius","neuralwatt","nous","novita","nscale","ocoolai","ollama","ollamacloud","openai","opencode","openrouter","ovhcloud","parasail","perplexity","poe","pollinations","publicai","qianfan","requesty","sakana","sambanova","sarvam","scaleway","sealion","sglang","siliconflow","siray","spark","stackit","stepfun","synthetic","tabbyapi","tensorix","tetrate","together","tokenflux","upstage","venice","vercel","verda","vllm","vultr","wandb","writer","xai","xiaomi","zai","zai-coding","zenmux","zhipu"]
+const LOGO_FILES = ["abacus","agnes","ai21","ai302","aihorde","aihubmix","aimlapi","ainative","aionlabs","airforce","anthropic","anyapi","apillmfree","arcee","arliai","asi1","atlascloud","avian","bai","baichuan","baseten","bazaarlink","berget","braintrust","byteplus","bytez","cerebras","cheapllm","chutes","cline","clod","cloudflare-aig","cloudflare-workers","cloudrift","codestral","cohere","cometapi","cortecs","dashscope-cn","deepinfra","deepseek","digitalocean","dmxapi","dockermr","doubao","dreamprompting","electronhub","fastrouter","featherless","fireworks","freemodel","friendli","gemini","giteeai","github","gizmo","glama","gmi","groq","hackclub","helicone","hpcai","huggingface","hunyuan","hyperbolic","inception","inclusionai","inferbase","inferencenet","ionet","ionos","jan","jiekou","kado","kilo","kiosapi","koboldcpp","krutrim","lemonade","lemonfox","litellm","lkeap","llm7","llmapi","llmgateway","llmtr","lmstudio","localai","longcat","lucidity","mancer","meganova","meldport","meta","minimax-cn","mistral","moark","modelscope","moonshot-cn","morph","munito","nabh","naga","nanogpt","naver","navy","nebius","neuralwatt","nous","novai","novita","nscale","ocoolai","ollama","ollamacloud","openai","opencode","openrouter","ovhcloud","parasail","perplexity","plugsky","poe","pollinations","publicai","qianfan","reka","requesty","router9","sakana","sambanova","sarvam","scaleway","sealion","sensenova","septor","sglang","siliconflow","simplellm","siray","sophnet","spark","stackit","stepfun","synthetic","tabbyapi","tensorix","tetrate","together","tokenflux","tokenreply","typhoon","upstage","venice","vercel","verda","vllm","vultr","wandb","writer","xai","xiaomi","xinference","zai","zai-coding","zenmux","zhipu","zro"]
+/** The few sites that only publish a vector icon. */
+const SVG_LOGOS = new Set(["freeinference","iteracompute","powertokens"])
 const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "")
-const LOGO_KEYS = LOGO_FILES.map((f) => [f, norm(f)] as const).sort((a, b) => b[1].length - a[1].length)
+const LOGO_KEYS = [...LOGO_FILES, ...SVG_LOGOS].map((f) => [f, norm(f)] as const).sort((a, b) => b[1].length - a[1].length)
 /** Match a preset id or a provider name ("Cloudflare AI Gateway", "Moonshot (Kimi)") to a downloaded logo. */
 function logoFile(id: string | undefined, name: string) {
   const k = norm(id ?? name)
@@ -63,7 +65,7 @@ export function ProviderLogo({ id, name, className }: { id?: string; name: strin
   if (file && !broken) {
     return (
       <span className={cn(box, "bg-white p-1 ring-1 ring-border")} aria-hidden>
-        <img src={`/logos/${file}.png`} alt="" loading="lazy" className={cn("size-full rounded-md object-contain", WHITE_MARKS.has(file) && "invert")} onError={() => setBroken(true)} />
+        <img src={`/logos/${file}.${SVG_LOGOS.has(file) ? "svg" : "png"}`} alt="" loading="lazy" className={cn("size-full rounded-md object-contain", WHITE_MARKS.has(file) && "invert")} onError={() => setBroken(true)} />
       </span>
     )
   }

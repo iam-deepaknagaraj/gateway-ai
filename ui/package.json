@@ -1,15 +1,14 @@
 {
   "name": "ui",
   "private": true,
-  "version": "1.0.13",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "node scripts/check-form-elements.mjs",
+    "lint": "node scripts/check-form-elements.mjs && node scripts/check-routes.mjs",
     "preview": "vite preview",
-    "logos": "node scripts/fetch-logos.mjs",
-    "i18n:missing": "node scripts/i18n-missing.mjs"
+    "logos": "node scripts/fetch-logos.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

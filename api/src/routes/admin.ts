@@ -1,5 +1,8 @@
+import { mountCompression } from "./admin-compression.js";
+import { mountDetail } from "./admin-detail.js";
+import { listServerLogs } from "../lib/server-log.js";
 import { clearCache } from "../lib/response-cache.js";
-import { getSaver, setSaver } from "../lib/app-settings.js";
+import { ROUTING_ENGINES, getRoutingEngine, getSaver, setRoutingEngine, setSaver } from "../lib/app-settings.js";
 import { knownLimits } from "../gateway/known-limits.js";
 import { providerNote } from "../providers/free-limits.js";
 import { checkForUpdate } from "../lib/update-check.js";
@@ -9,7 +12,7 @@ import { and, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { db } from "../db/client.js";
-import { accounts, gatewayKeys, providers, usageLogs, accountModels, modelLimits } from "../db/schema.js";
+import { accounts, gatewayKeys, providers, usageLogs, accountModels, modelLimits, modelMonthlyUsage, profiles } from "../db/schema.js";
 import { decrypt, encrypt, newGatewayKey, sha256 } from "../lib/crypto.js";
 import { usageFor } from "../gateway/router.js";
 import { VERSION } from "../lib/version.js";
@@ -20,6 +23,11 @@ import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.
 import { autoStatus, kickAutoRoutes, testNow } from "../gateway/auto-routes.js";
 import { mountSecurity } from "./admin-security.js";
 import { mountOps } from "./admin-ops.js";
+import { mountChains } from "./admin-chains.js";
+import { mountGroups } from "./admin-groups.js";
+import { dayStyleFor, windowShares, type WindowShares } from "../gateway/quota/ledger.js";
+import { degradationStatus } from "../gateway/engine/degraded.js";
+import { mountCatalog } from "./admin-catalog.js";
 import { usageReport } from "../gateway/usage-report.js";
 import { listSessions, sessionRows } from "../gateway/sessions.js";
 import { replayOn, setReplay, storedRequest } from "../gateway/replay.js";
@@ -27,10 +35,12 @@ import { monthSpend } from "../gateway/limits.js";
 import { workingModels } from "../gateway/model-overview.js";
 import { NICHE, NON_CHAT } from "../gateway/route-planner.js";
 import { modelLimits as publishedLimits } from "../providers/free-limits.js";
-import { RANK_STRATEGIES, applyRanking, tierOf, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
+import { RANK_STRATEGIES, applyRanking, saveManualOrder, tierOf, getRankStrategy, rankedModels, setModelEnabled, setRankStrategy } from "../gateway/ranking.js";
 import { syncAccountModels } from "../gateway/model-sync.js";
 import { applyTestResults, testAccountModel } from "../gateway/model-check.js";
 import { collectModels, handleChat, passthrough } from "./v1.js";
+import { PROXY_ERROR, getGlobalProxy, normalizeProxy, proxyHost, readProxy, setGlobalProxy, storeProxy, withAccountProxy } from "../lib/egress.js";
+import { BUDGET_INPUT_ERROR, normalizeBudgetInput, parseBudget } from "../lib/budget.js";
 
 // NOTE: admin API is unauthenticated and meant for local use only (server binds to 127.0.0.1).
 export const admin = new Hono();
@@ -64,7 +74,18 @@ const hint = (enc: string) => {
     return "";
   }
 };
-const strip = <T extends { encryptedCredential?: unknown }>({ encryptedCredential: _omit, ...rest }: T) => rest;
+/** An account without its credential or proxy URL (both can hold secrets). `hasProxy` and `proxyHost` say whether a proxy is set and where, never with its password. */
+const strip = <T extends { encryptedCredential?: unknown; proxyEncrypted?: string | null }>({ encryptedCredential: _omit, proxyEncrypted, ...rest }: T) => ({ ...rest, hasProxy: !!proxyEncrypted, proxyHost: proxyHost(readProxy(proxyEncrypted)) });
+const budgetField = z.string().max(80).transform((v, ctx) => {
+  const n = normalizeBudgetInput(v);
+  if (n === null) ctx.addIssue({ code: "custom", message: BUDGET_INPUT_ERROR });
+  return n ?? "";
+});
+const proxyField = z.string().max(500).transform((v, ctx) => {
+  const n = normalizeProxy(v);
+  if (n === null) ctx.addIssue({ code: "custom", message: PROXY_ERROR });
+  return n ?? "";
+});
 
 /* ───────── providers ───────── */
 
@@ -128,9 +149,9 @@ function chooseAuth(prov: { type: string; baseUrl: string; name: string }, wante
 }
 
 admin.get("/saver", async (c) => c.json(await getSaver()));
-admin.put("/saver", zValidator("json", z.object({ shortenToolOutput: z.boolean().optional(), responseCache: z.boolean().optional(), trimTools: z.boolean().optional(), dropRepeats: z.boolean().optional(), firstReplySeconds: z.number().int().min(3).max(300).nullable().optional() })), async (c) => {
+admin.put("/saver", zValidator("json", z.object({ shortenToolOutput: z.boolean().optional(), responseCache: z.boolean().optional(), trimTools: z.boolean().optional(), dropRepeats: z.boolean().optional(), firstReplySeconds: z.number().int().min(3).max(300).nullable().optional(), selectTools: z.boolean().optional(), capShortTasks: z.boolean().optional(), summarizeOverTokens: z.number().int().min(2000).max(1_000_000).nullable().optional(), cacheMinutes: z.number().int().min(1).max(10_080).optional(), cacheToDisk: z.boolean().optional() })), async (c) => {
   await setSaver({ ...(await getSaver()), ...c.req.valid("json") });
-  if (c.req.valid("json").responseCache === false) clearCache();
+  if (c.req.valid("json").responseCache === false || c.req.valid("json").cacheToDisk === false) clearCache();
   return c.json(await getSaver());
 });
 
@@ -168,10 +189,12 @@ admin.post(
       rpd: z.number().int().positive().optional(),
       tpd: z.number().int().positive().optional(),
       monthlyBudgetUsd: z.number().positive().optional(),
+      monthlyTokenBudget: budgetField.optional(),
+      proxy: proxyField.optional(),
     }),
   ),
   async (c) => {
-    const { apiKey, authMethod, ...rest } = c.req.valid("json");
+    const { apiKey, authMethod, proxy, ...rest } = c.req.valid("json");
     const [prov] = await db.select().from(providers).where(eq(providers.id, rest.providerId));
     if (!prov) return c.json({ error: "unknown provider" }, 404);
     const method = chooseAuth(prov, authMethod, apiKey);
@@ -179,7 +202,7 @@ admin.post(
     if (!apiKey && method.method !== "none" && getAdapter(prov.type).requiresKey) return c.json({ error: `${prov.name} requires an ${method.secretLabel ?? "API key"}` }, 400);
     // published free-tier limits are filled in unless limits were given
     const known = rest.planKind === "free" && rest.rpm == null && rest.rpd == null ? knownLimits(prov.baseUrl) : undefined;
-    const [row] = await db.insert(accounts).values({ ...rest, ...(known ? { rpm: known.rpm, rpd: known.rpd } : {}), authMethod: method.method, encryptedCredential: encrypt(method.method === "none" ? "" : apiKey) }).returning();
+    const [row] = await db.insert(accounts).values({ ...rest, proxyEncrypted: storeProxy(proxy ?? ""), ...(known ? { rpm: known.rpm, rpd: known.rpd } : {}), authMethod: method.method, encryptedCredential: encrypt(method.method === "none" ? "" : apiKey) }).returning();
     await syncAccountModels(row.id).catch(() => {}); // fill the model list now; the background job retries if the provider is down
     kickAutoRoutes(row.id);
     return c.json(strip(row), 201);
@@ -200,14 +223,16 @@ admin.patch(
       rpd: z.number().int().positive().nullable().optional(),
       tpd: z.number().int().positive().max(2_000_000_000).nullable().optional(),
       monthlyBudgetUsd: z.number().positive().nullable().optional(),
+      monthlyTokenBudget: budgetField.optional(),
+      proxy: proxyField.optional(), // "" removes it
       clearCooldown: z.boolean().optional(),
     }),
   ),
   async (c) => {
-    const { clearCooldown, ...rest } = c.req.valid("json");
+    const { clearCooldown, proxy, ...rest } = c.req.valid("json");
     const [row] = await db
       .update(accounts)
-      .set({ ...rest, ...(clearCooldown ? { cooldownUntil: null } : {}) })
+      .set({ ...rest, ...(proxy !== undefined ? { proxyEncrypted: storeProxy(proxy) } : {}), ...(clearCooldown ? { cooldownUntil: null } : {}) })
       .where(eq(accounts.id, idParam(c)))
       .returning();
     if (clearCooldown) await db.delete(modelLimits).where(eq(modelLimits.accountId, idParam(c)));
@@ -251,7 +276,7 @@ async function accountWithProvider(id: number) {
 admin.post("/accounts/:id/test", async (c) => {
   const x = await accountWithProvider(idParam(c));
   if (!x) return c.json({ error: "not found" }, 404);
-  const r = await probe(x.prov, decrypt(x.acc.encryptedCredential), x.acc.authMethod);
+  const r = await withAccountProxy(x.acc, () => probe(x.prov, decrypt(x.acc.encryptedCredential), x.acc.authMethod));
   return c.json({ ok: r.ok, ms: r.ms, message: r.message, models: r.models.length }); // count only; the list lives at /models
 });
 
@@ -358,6 +383,11 @@ admin.post("/update/check", async (c) => c.json(await checkForUpdate(true)));
 /* ───────── gateway keys ───────── */
 
 mountOps(admin);
+mountChains(admin); // fallback chain, named profiles, routing settings
+mountGroups(admin); // unified groups: one model name served by several providers
+mountCatalog(admin);
+mountDetail(admin);
+mountCompression(admin); // model catalog status, automatic updates, check now
 mountSecurity(admin); // gateway keys, prices, alerts, backups
 
 /* ───────── logs, stats, models, playground, settings ───────── */
@@ -372,6 +402,8 @@ admin.get("/logs", async (c) => {
   ].filter((x) => x !== undefined);
   return c.json(await db.select().from(usageLogs).where(and(...conds)).orderBy(desc(usageLogs.id)).limit(limit));
 });
+
+admin.get("/server-logs", async (c) => c.json(await listServerLogs({ level: c.req.query("level"), limit: Number(c.req.query("limit")) || 100 })));
 
 // Conversations, and the requests inside one.
 admin.get("/sessions", async (c) => c.json(await listSessions()));
@@ -441,12 +473,38 @@ admin.get("/stats", async (c) => {
 });
 
 // What the UI offers: auto and provider models. Older named lists still answer on /v1, but are not shown.
-admin.get("/models", async (c) => c.json((await collectModels()).map((m) => m.id).filter((id) => id === "auto" || id.includes("/"))));
+admin.get("/models", async (c) => {
+  const ids = (await collectModels()).map((m) => m.id).filter((id) => id === "auto" || id.includes("/"));
+  if ((await getRoutingEngine()) !== "bandit") return c.json(ids);
+  // the adaptive engine also answers to auto:<strategy> and auto:<chain name>
+  const chains = (await db.select({ name: profiles.name }).from(profiles).orderBy(profiles.name)).map((p) => `auto:${p.name}`);
+  return c.json([...ids.filter((id) => id === "auto"), "auto:smart", "auto:fast", "auto:cheap", "auto:reliable", "auto:balanced", ...chains, ...ids.filter((id) => id !== "auto")]);
+});
 // Every enabled, non-failing model across all providers, with its test status.
 admin.get("/models/working", async (c) => c.json(await workingModels()));
 // one ranked list of models, ordered by the chosen strategy; the "auto" model follows it
 admin.get("/ranking", async (c) => c.json({ strategy: await getRankStrategy(), strategies: RANK_STRATEGIES, models: await rankedModels(), testing: autoStatus.busy, step: autoStatus.step }));
+// How much of each declared limit (per minute and per day, requests and tokens) every model has used, on its freest key. Nothing is invented: a window with no published limit is null.
+admin.get("/ranking/pressure", async (c) => {
+  const [ranked, accs] = await Promise.all([rankedModels(), db.select({ id: accounts.id, providerId: accounts.providerId }).from(accounts).where(eq(accounts.enabled, true))]);
+  const keysOf = new Map<number, number[]>();
+  for (const a of accs) keysOf.set(a.providerId, [...(keysOf.get(a.providerId) ?? []), a.id]);
+  const now = Date.now();
+  const out: Record<string, WindowShares & { limits: { rpm: number | null; rpd: number | null; tpm: number | null; tpd: number | null } }> = {};
+  for (const m of ranked) {
+    const limits = { rpm: m.catalog?.rpm ?? m.rpm ?? null, rpd: m.catalog?.rpd ?? null, tpm: m.catalog?.tpm ?? null, tpd: m.catalog?.tpd ?? null };
+    out[m.name] = { limits, ...(await windowShares(m.providerId, m.model, keysOf.get(m.providerId) ?? [], limits, { now, style: dayStyleFor(m.catalog?.platform) })) };
+  }
+  return c.json({ models: out });
+});
+// One proxy for every request to a provider (a key can have its own, which wins). Only the host is ever returned.
+admin.get("/proxy", (c) => c.json({ configured: !!getGlobalProxy(), host: proxyHost(getGlobalProxy()) }));
+admin.put("/proxy", zValidator("json", z.object({ url: proxyField })), async (c) => {
+  await setGlobalProxy(c.req.valid("json").url);
+  return c.json({ configured: !!getGlobalProxy(), host: proxyHost(getGlobalProxy()) });
+});
 // Token budget for the last 24 hours: only where a limit is known (published by the provider, or set on a key).
+type MonthlyRow = { providerId: number; provider: string; name: string; intelligence: number; enabled: boolean; budget: number; used: number };
 admin.get("/ranking/budget", async (c) => {
   const [ranked, provs, accs, used] = await Promise.all([
     rankedModels(),
@@ -489,49 +547,64 @@ admin.get("/ranking/budget", async (c) => {
   const limit = items.reduce((n, i) => n + i.limit, 0);
   const total = items.reduce((n, i) => n + Math.min(i.used, i.limit), 0);
 
-  // Monthly limits (some free plans count calls or tokens per calendar month): used since the 1st.
+  // Monthly token budget, as freellmapi shows it: each model's published monthly token allowance, times the usable
+  // accounts of its provider, against the tokens used on it since the 1st. Models with no published allowance are
+  // counted in `unpublished` and not listed.
   const monthRows = await db
-    .select({
-      accountId: usageLogs.accountId,
-      model: usageLogs.upstreamModel,
-      calls: sql<number>`count(*)::int`,
-      tokens: sql<number>`coalesce(sum(coalesce(${usageLogs.tokensIn}, 0) + coalesce(${usageLogs.tokensOut}, 0)), 0)::int`,
-    })
-    .from(usageLogs)
-    .where(gte(usageLogs.ts, sql`date_trunc('month', now())`))
-    .groupBy(usageLogs.accountId, usageLogs.upstreamModel);
-  const mUsed = (pid: number, model: string | null, unit: "requests" | "tokens") =>
-    monthRows.filter((r) => r.accountId != null && accProv.get(r.accountId) === pid && (model == null || r.model === model)).reduce((n, r) => n + (unit === "requests" ? r.calls : r.tokens), 0);
-  const monthly: { unit: "requests" | "tokens"; items: { name: string; provider: string; limit: number; used: number }[]; limit: number; used: number }[] = [];
-  const addMonthly = (unit: "requests" | "tokens", item: { name: string; provider: string; limit: number; used: number }) => {
-    let sec = monthly.find((s) => s.unit === unit);
-    if (!sec) monthly.push((sec = { unit, items: [], limit: 0, used: 0 }));
-    sec.items.push(item);
-    sec.limit += item.limit;
-    sec.used += Math.min(item.used, item.limit);
-  };
-  const doneMonthly = new Set<string>();
-  for (const m of ranked.filter((x) => x.enabled)) {
+    .select({ providerId: modelMonthlyUsage.providerId, model: modelMonthlyUsage.model, tokens: modelMonthlyUsage.tokens })
+    .from(modelMonthlyUsage)
+    .where(eq(modelMonthlyUsage.month, sql`to_char(now(), 'YYYY-MM')`));
+  const usableAccounts = new Map<number, number>();
+  for (const a of accs) usableAccounts.set(a.providerId, (usableAccounts.get(a.providerId) ?? 0) + 1);
+  const mUsed = (pid: number, model: string | null) => monthRows.filter((r) => r.providerId === pid && (model == null || r.model === model)).reduce((n, r) => n + r.tokens, 0);
+  const monthlyRows: MonthlyRow[] = [];
+  const noQuota: MonthlyRow[] = []; // every other model: listed with what it has used, but no budget to count against
+  const wholeMonthly = new Set<number>();
+  for (const m of ranked) {
     const prov = provOf.get(m.providerId);
-    const pub = prov ? publishedLimits(prov.baseUrl, m.model) : null;
-    if (!prov || !pub) continue;
-    for (const [unit, lim] of [["requests", pub.rpmo], ["tokens", pub.tpmo]] as const) {
-      if (lim == null) continue;
-      const whole = pub.scope === "account";
-      const key = whole ? `${unit}:${m.providerId}` : `${unit}:${m.providerId}:${m.model}`;
-      if (doneMonthly.has(key)) continue;
-      doneMonthly.add(key);
-      addMonthly(unit, { name: whole ? `${prov.name} (all models)` : m.model, provider: prov.name, limit: lim, used: mUsed(m.providerId, whole ? null : m.model, unit) });
+    if (!prov) continue;
+    const pub = publishedLimits(prov.baseUrl, m.model);
+    // A monthly figure where the provider states one; otherwise the daily token limit known for this provider (what the
+    // Keys page holds: a cap set on a key, or the published one) times 30, as freellmapi does.
+    const ownDaily = accs.filter((a) => a.providerId === m.providerId).reduce((n, a) => n + (a.tpd ?? 0), 0);
+    const typed = accs.filter((a) => a.providerId === m.providerId).reduce((n, a) => n + parseBudget(a.monthlyTokenBudget), 0); // a monthly budget typed on the key
+    const keys = Math.max(1, usableAccounts.get(m.providerId) ?? 1);
+    const whole = typed > 0 || ownDaily > 0 || pub?.scope === "account";
+    const monthlyLimit = typed > 0 ? typed : ownDaily > 0 ? ownDaily * 30 : pub?.tpmo != null ? pub.tpmo * keys : pub?.tpd != null ? pub.tpd * 30 * keys : null;
+    if (monthlyLimit == null) {
+      noQuota.push({ providerId: m.providerId, provider: prov.name, name: m.model, intelligence: m.intelligence, enabled: m.enabled, budget: 0, used: mUsed(m.providerId, m.model) });
+      continue;
+    }
+    if (whole) {
+      if (wholeMonthly.has(m.providerId)) continue;
+      wholeMonthly.add(m.providerId);
+      monthlyRows.push({ providerId: m.providerId, provider: prov.name, name: `${prov.name} (all models)`, intelligence: m.intelligence, enabled: m.enabled, budget: monthlyLimit, used: mUsed(m.providerId, null) });
+    } else {
+      monthlyRows.push({ providerId: m.providerId, provider: prov.name, name: m.model, intelligence: m.intelligence, enabled: m.enabled, budget: monthlyLimit, used: mUsed(m.providerId, m.model) });
     }
   }
-  return c.json({ windowHours: 24, items, unknown, limit, used: total, monthly });
+  monthlyRows.sort((a, b) => b.intelligence - a.intelligence);
+  noQuota.sort((a, b) => b.intelligence - a.intelligence);
+  return c.json({ windowHours: 24, items, unknown, limit, used: total, monthly: { rows: monthlyRows, unpublished: noQuota.length, noQuota } });
 });
 // Test the models that have not been tested yet right now (instead of waiting for the next minute), then re-rank.
 admin.post("/ranking/test", (c) => c.json({ started: testNow(), testing: true }));
+// Which routing engine picks the model: the original `classic` one, or the `bandit` one added by the redesign.
+admin.get("/routing-engine", async (c) => c.json({ engine: await getRoutingEngine(), engines: ROUTING_ENGINES, health: degradationStatus() }));
+admin.put("/routing-engine", zValidator("json", z.object({ engine: z.enum(ROUTING_ENGINES) })), async (c) => {
+  await setRoutingEngine(c.req.valid("json").engine);
+  return c.json({ engine: await getRoutingEngine(), engines: ROUTING_ENGINES });
+});
 admin.put("/ranking/strategy", zValidator("json", z.object({ strategy: z.enum(RANK_STRATEGIES) })), async (c) => {
   await setRankStrategy(c.req.valid("json").strategy);
   await applyRanking();
   return c.json({ strategy: await getRankStrategy(), models: await rankedModels() });
+});
+// Drag order for the Manual strategy: the models you placed, first to last. Refused under any other strategy, which order by score.
+admin.put("/ranking/order", zValidator("json", z.object({ models: z.array(z.object({ providerId: z.number().int(), model: z.string().min(1) })).max(2000) })), async (c) => {
+  if ((await getRankStrategy()) !== "manual") return c.json({ error: "Switch the strategy to Manual to arrange the order yourself" }, 409);
+  const inRoute = await saveManualOrder(c.req.valid("json").models);
+  return c.json({ inRoute, models: await rankedModels() });
 });
 admin.put("/ranking/models", zValidator("json", z.object({ models: z.array(z.object({ providerId: z.number().int(), model: z.string().min(1) })).max(2000), enabled: z.boolean() })), async (c) => {
   const b = c.req.valid("json");

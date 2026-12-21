@@ -41,7 +41,7 @@ npm install -g ./release/gateway-ai-1.0.1.tgz   # the file name has the current 
 |---|---|
 | Form elements | Use the shadcn components. Raw `<input>`, `<button>` and the like are allowed only in `ui/src/components/ui/` |
 | Styling | Tailwind, with the colour tokens in `ui/src/index.css`; check light, dark and a phone-width screen |
-| Text | Write English in the code, then add the translations to `ui/src/i18n/strings.ts` |
+| Text | Write English in the code (the app is English only) |
 | Database | Change `api/src/db/schema.ts`, then run `npm run db:generate` and commit the migration |
 | Secrets | Never log or return a provider key |
 
@@ -52,7 +52,7 @@ cd api && npm run typecheck && npm test
 ```
 
 ```bash
-cd ui && npm run lint && npm run i18n:missing && npm run build
+cd ui && npm run lint && npm run build
 ```
 
 Add a test when you change how the server behaves. Describe what changed and how you checked it, and add a line to [CHANGELOG.md](CHANGELOG.md).
