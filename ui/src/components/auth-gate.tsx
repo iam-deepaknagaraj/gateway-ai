@@ -14,7 +14,6 @@ import { api, AUTH_EVENT, getToken, setToken } from "@/lib/api"
 import type { AuthStatus } from "@/lib/api-types"
 import { TextField } from "@/components/form-fields"
 import { ThemeToggle } from "@/components/theme-toggle"
-import { LanguagePicker } from "@/components/language-picker"
 import { Button } from "@/components/ui/button"
 
 const username = z
@@ -66,7 +65,6 @@ function AuthShell({ title, description, children }: { title: string; descriptio
         <div className="flex items-center justify-between gap-2 p-4">
           <p className="font-semibold tracking-tight lg:invisible">Gateway</p>
           <div className="flex gap-2">
-            <LanguagePicker />
             <ThemeToggle />
           </div>
         </div>
