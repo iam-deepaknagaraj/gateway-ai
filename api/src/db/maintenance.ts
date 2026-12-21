@@ -1,9 +1,10 @@
 import { and, eq, like, lt, sql, inArray } from "drizzle-orm";
 import { db } from "./client.js";
-import { accounts, appSettings, providers, usageLogs, accountModels } from "./schema.js";
+import { accounts, appSettings, providers, usageLogs, accountModels, users } from "./schema.js";
 import { PRESETS } from "../providers/presets.js";
 import { knownLimits } from "../gateway/known-limits.js";
 import { encrypt } from "../lib/crypto.js";
+import { authDisabled } from "../lib/admin-auth.js";
 import { chats } from "../gateway/chat-capable.js";
 
 /** Delete usage logs older than `days`. Returns how many rows were removed. */
@@ -32,19 +33,51 @@ export async function removeKeylessProviders() {
 
 const SEEDED_FLAG = "keyless-providers-added"; // the first version: one flag for the whole set
 const SEEDED_IDS = "keyless-providers-seeded"; // preset ids already offered, so a provider you removed stays removed
+const CHOICE = "keyless-choice"; // the person's answer on first run: "on" or "off"
+
+const setting = async (key: string) => (await db.select().from(appSettings).where(eq(appSettings.key, key)))[0]?.value;
+const save = (key: string, value: string) => db.insert(appSettings).values({ key, value }).onConflictDoUpdate({ target: appSettings.key, set: { value } });
+
+/** KEYLESS_PROVIDERS=yes|no, set by the terminal question or by hand (Docker, scripts). */
+function envChoice(): boolean | undefined {
+  const v = process.env.KEYLESS_PROVIDERS?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (["yes", "y", "1", "true", "on"].includes(v)) return true;
+  if (["no", "n", "0", "false", "off"].includes(v)) return false;
+  return undefined;
+}
+
+/** True on a new install where nobody has said yet whether to use the providers that need no key. */
+export async function keylessUndecided() {
+  return envChoice() === undefined && !(await setting(CHOICE)) && !(await setting(SEEDED_IDS)) && !(await setting(SEEDED_FLAG));
+}
+
+/** Record the answer given on the first-run screen and add the providers accordingly. */
+export async function chooseKeylessProviders(on: boolean) {
+  await save(CHOICE, on ? "on" : "off");
+  await addKeylessProviders();
+}
 
 /** Presets that work with no key and no install: the ones to add on their own. (Local runners need software, so they are left for you.) */
 export const keylessPresets = () => PRESETS.filter((x) => !x.requiresKey && x.category === "keyless");
 
 /**
- * Add the free providers that need no key (Kilo, OVHcloud, AI Horde...) with their models, so a new install has something
- * working before any key is pasted. Each preset is added once: a provider you remove stays removed, and a keyless preset
- * that a later version adds is picked up on the next start. Returns the new accounts.
+ * Add the free providers that need no key (Kilo, OVHcloud, AI Horde...). On a new install the person is asked first: with
+ * "no" they are added switched off, so nothing is sent to them until switched on under Keys, and while the answer is still
+ * to come from the first-run screen nothing is added. Each preset is added once: a provider you remove stays removed, and a
+ * keyless preset that a later version adds is picked up on the next start. Returns the new accounts.
  */
 export async function addKeylessProviders() {
-  const [ids] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED_IDS));
-  const [old] = await db.select().from(appSettings).where(eq(appSettings.key, SEEDED_FLAG));
-  const offered = new Set<string>(ids ? (JSON.parse(ids.value) as string[]) : []);
+  const ids = await setting(SEEDED_IDS);
+  const old = await setting(SEEDED_FLAG);
+  const stored = await setting(CHOICE);
+  let on = stored ? stored === "on" : envChoice();
+  if (on === undefined) {
+    if (ids || old) on = true; // an install from before the question keeps working as it did
+    else if (!authDisabled() && !(await db.select({ id: users.id }).from(users).limit(1)).length) return []; // the first-run screen asks
+    else on = false; // no screen will ask: add them switched off
+  } else if (!stored && !ids && !old) await save(CHOICE, on ? "on" : "off");
+  const offered = new Set<string>(ids ? (JSON.parse(ids) as string[]) : []);
   if (!ids && old) {
     // an install from before per-preset memory: everything known today was already offered
     for (const p of keylessPresets()) offered.add(p.id);
@@ -55,16 +88,15 @@ export async function addKeylessProviders() {
     if (offered.has(p.id)) continue;
     offered.add(p.id);
     if (have.has(p.baseUrl)) continue;
-    const [prov] = await db.insert(providers).values({ name: p.name, baseUrl: p.baseUrl, type: p.type }).returning();
+    const [prov] = await db.insert(providers).values({ name: p.name, baseUrl: p.baseUrl, type: p.type, enabled: on }).returning();
     const known = knownLimits(p.baseUrl);
     const [acc] = await db
       .insert(accounts)
-      .values({ providerId: prov!.id, label: p.name, authMethod: "none", encryptedCredential: encrypt(""), planKind: "free", modelAccess: "free", ...(known ? { rpm: known.rpm, rpd: known.rpd } : {}) })
+      .values({ providerId: prov!.id, label: p.name, authMethod: "none", enabled: on, encryptedCredential: encrypt(""), planKind: "free", modelAccess: "free", ...(known ? { rpm: known.rpm, rpd: known.rpd } : {}) })
       .returning();
     made.push(acc!.id);
   }
-  const value = JSON.stringify([...offered]);
-  await db.insert(appSettings).values({ key: SEEDED_IDS, value }).onConflictDoUpdate({ target: appSettings.key, set: { value } });
+  await save(SEEDED_IDS, JSON.stringify([...offered]));
   return made;
 }
 

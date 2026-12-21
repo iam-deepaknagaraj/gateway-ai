@@ -25,6 +25,7 @@ To use another port on your computer, change the **left** number: `-p 3001:3000`
 | `ADMIN_TOKEN` | none, **required** | At least 4 characters, longer and random is safer. Asked once when you create the first admin account, and it also works as an admin password for scripts. |
 | `MASTER_KEY` | a key file in `/data` | 64 hex characters that encrypt your provider keys. Back it up. |
 | `BACKUP_KEEP` | `7` | Daily copies of your settings to keep, `0` turns it off. |
+| `KEYLESS_PROVIDERS` | asked | `yes` or `no`: use the free providers that need no key. Empty: asked when you create the admin account. |
 | `LOG_RETENTION_DAYS` | `30` | How long request logs are kept. |
 
 ## Data

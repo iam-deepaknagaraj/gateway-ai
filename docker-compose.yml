@@ -19,6 +19,8 @@ services:
       MODEL_SYNC_MINUTES: ${MODEL_SYNC_MINUTES:-30}
       MODEL_CHECK_MINUTES: ${MODEL_CHECK_MINUTES:-60}
       BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      # yes or no: use the free providers that need no key. Empty = asked on the first-run screen
+      KEYLESS_PROVIDERS: ${KEYLESS_PROVIDERS:-}
       BACKUP_DIR: /data/backups
     volumes:
       - ai-routes-data:/data

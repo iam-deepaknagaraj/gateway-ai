@@ -15,7 +15,7 @@ and moves to another model by itself when one is busy.
 [![Docker](https://img.shields.io/docker/v/thedeepaknagaraj/gateway-ai?label=docker&color=2496ed&sort=semver)](https://hub.docker.com/r/thedeepaknagaraj/gateway-ai)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522-3c873a)
 ![Providers](https://img.shields.io/badge/providers-185-f94ba8)
-![Tests](https://img.shields.io/badge/tests-637%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-639%20passing-2ea44f)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Quick start](#quick-start) • [Features](#features) • [Screenshots](#screenshots) • [Guide](docs/GUIDE.md) • [Changelog](CHANGELOG.md)<br>
@@ -69,7 +69,7 @@ Your providers, keys and database are kept in `~/.gateway-ai` (change with `GATE
 | Step | What you do |
 |---|---|
 | 1 | Create your admin account on the first screen |
-| 2 | **Keys → Add key**: pick a provider and paste its key. Providers that need no key are already added |
+| 2 | **Keys → Add key**: pick a provider and paste its key. On first run you are asked whether to use the providers that need no key |
 | 3 | **Agents**: create a gateway key and pick your editor or app |
 | 4 | Point the tool at `http://localhost:3000/v1` |
 
@@ -131,7 +131,7 @@ To work on the code with hot reload, see [Contributing](CONTRIBUTING.md).
 
 | Feature | What it does |
 |---|---|
-| 185 provider presets | 84 with a free tier and 19 that need no key (including local runners), plus any custom OpenAI-compatible address. **Add key** lists 32 of them (29 with a free tier), and 6 that need no key are added for you |
+| 185 provider presets | 84 with a free tier and 19 that need no key (including local runners), plus any custom OpenAI-compatible address. **Add key** lists 32 of them (29 with a free tier), and on first run you are asked whether to enable the 6 that need no key |
 | Model checks | Lists and tests each account's models, and switches off what does not work |
 | API styles | OpenAI (chat, responses, embeddings, images, audio), Anthropic Messages, Gemini, Ollama |
 | Editor setup | Copy-ready settings for Cursor, Cline, Continue, Zed, Copilot Chat and more |

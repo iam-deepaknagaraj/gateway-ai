@@ -238,6 +238,19 @@ process.on("exit", () => rmSync(pidFile, { force: true }));
 
 const began = Date.now();
 printBanner({ version: version(), envFile, home, host: process.env.HOST ?? "127.0.0.1" });
+// First run in a terminal: ask before using anyone's free service. Without a terminal the first-run screen asks instead.
+if (!existsSync(join(home, "data", "pglite")) && !process.env.KEYLESS_PROVIDERS && process.stdin.isTTY && process.stdout.isTTY) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  rl.on("SIGINT", () => process.exit(130));
+  console.log(`\nSome providers are free and need no key: Pollinations, Kilo, OVHcloud, AI Horde, APILLMFree and LLM7.
+Using them means your prompts are sent to them. You can change this later on the Keys page.`);
+  const answer = await new Promise((done) => {
+    rl.once("close", () => done(null));
+    rl.question("Enable all of them? [y/N] ").then(done, () => done(null));
+  });
+  rl.close();
+  if (answer !== null) process.env.KEYLESS_PROVIDERS = /^y(es)?$/i.test(answer.trim()) ? "yes" : "no";
+}
 process.env.GATEWAY_CLI = "1"; // the server leaves the addresses to us
 await import("../api/dist/index.js");
 for (let i = 0; i < 180; i++) {

@@ -76,7 +76,7 @@ docker build -t gateway-ai . && docker run -d --name gateway-ai -p 3000:3000 -e 
 ### First 5 minutes
 
 0. Open the UI. On first run it asks you to **create an admin account** (username + password). After that it shows a sign-in screen. More users can be added under **Settings → Users**.
-1. **Keys** → **Add key**: pick a provider (about 150 are listed, free ones first), paste its key and press **Add**. Providers that need no key add in one click. The gateway loads the provider's models and tests them in the background.
+1. **Keys** → **Add key**: pick a provider (about 150 are listed, free ones first), paste its key and press **Add**. On first run you are asked (in the terminal, or on the create-account screen) whether to use the six providers that need no key; if you say no they are listed switched off, and one switch turns each on. The gateway loads the provider's models and tests them in the background.
 2. **Models** shows every working model in one ranked list. Pick a strategy (Balanced, Smartest, Fastest, Most reliable or Manual) and switch single models on or off. The model name **`auto`** always follows this list from the top.
 3. **Playground** → send a message. The line under the reply shows which provider and model answered, how long it took and any fallbacks.
 4. **Agents** → press **Create key**, then pick your editor or app. Its settings open with your key and `auto` already filled in. To set up Continue, Claude Code, Codex, Aider or OpenCode in one step, run the command shown there, or:
