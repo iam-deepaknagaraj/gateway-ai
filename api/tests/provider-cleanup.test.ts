@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 process.env.PGLITE_DIR = "memory://";
 process.env.MASTER_KEY = "44".repeat(32);
 process.env.AUTO_ROUTES_ON_ADD = "0";
+process.env.KEYLESS_PROVIDERS = "yes";
 
 let app: typeof import("../src/app.js").app;
 const j = (body: unknown, method = "POST") => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

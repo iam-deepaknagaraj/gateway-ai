@@ -4,6 +4,8 @@ import { and, desc, eq, gt, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { db } from "../db/client.js";
+import { chooseKeylessProviders, keylessUndecided } from "../db/maintenance.js";
+import { fetchKeylessModels } from "../gateway/keyless.js";
 import { sessions, users } from "../db/schema.js";
 import { authDisabled, safeEqual, type AuthEnv } from "../lib/admin-auth.js";
 import { sha256 } from "../lib/crypto.js";
@@ -77,25 +79,32 @@ async function secondFactorOk(u: typeof users.$inferSelect, code: string): Promi
 export const authRoutes = new Hono<AuthEnv>();
 
 // Public: tells the UI which screen to show.
-authRoutes.get("/status", async (c) =>
-  c.json({ authDisabled: authDisabled(), setupRequired: !authDisabled() && (await userCount()) === 0, setupTokenRequired: !!process.env.ADMIN_TOKEN }),
-);
+authRoutes.get("/status", async (c) => {
+  const setupRequired = !authDisabled() && (await userCount()) === 0;
+  return c.json({ authDisabled: authDisabled(), setupRequired, setupTokenRequired: !!process.env.ADMIN_TOKEN, askFreeProviders: setupRequired && (await keylessUndecided()) });
+});
 
 // Public, but only works while there are no users. With ADMIN_TOKEN set it must be supplied (stops a network stranger claiming the instance).
 authRoutes.post(
   "/setup",
-  zValidator("json", z.object({ username, password, setupToken: z.string().optional() })),
+  zValidator("json", z.object({ username, password, setupToken: z.string().optional(), freeProviders: z.boolean().optional() })),
   async (c) => {
     const b = c.req.valid("json");
     const envToken = process.env.ADMIN_TOKEN;
     if (envToken && !(b.setupToken && safeEqual(b.setupToken, envToken))) return c.json(err("A valid setup token (ADMIN_TOKEN) is required", "authentication_error"), 403);
     const hash = await hashPassword(b.password);
+    const undecided = await keylessUndecided();
     // Atomic: insert only if the table is still empty.
     const res = await db.execute(
       sql`insert into users (username, password_hash) select ${b.username}, ${hash} where not exists (select 1 from users) returning id, username`,
     );
     const row = res.rows[0] as { id: number; username: string } | undefined;
     if (!row) return c.json(err("Already set up. Sign in instead."), 409);
+    // the providers that need no key are used only when the person said so
+    if (undecided) {
+      await chooseKeylessProviders(b.freeProviders ?? false);
+      void fetchKeylessModels();
+    }
     return c.json({ token: await newSession(row.id, c.req.header("user-agent")), user: row }, 201);
   },
 );

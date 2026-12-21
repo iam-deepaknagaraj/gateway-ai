@@ -12,7 +12,7 @@ import { OfflineScreen } from "@/components/offline"
 import { toast } from "sonner"
 import { api, AUTH_EVENT, getToken, setToken } from "@/lib/api"
 import type { AuthStatus } from "@/lib/api-types"
-import { TextField } from "@/components/form-fields"
+import { SwitchField, TextField } from "@/components/form-fields"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Button } from "@/components/ui/button"
 
@@ -22,7 +22,7 @@ const username = z
   .regex(/^[A-Za-z0-9._-]{3,32}$/, "3-32 characters: letters, numbers, dot, dash or underscore")
 
 const setupSchema = z
-  .object({ username, password: z.string().min(8, "At least 8 characters"), confirm: z.string(), setupToken: z.string().optional() })
+  .object({ username, password: z.string().min(8, "At least 8 characters"), confirm: z.string(), setupToken: z.string().optional(), freeProviders: z.boolean() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords don't match" })
 const loginSchema = z.object({ username: z.string().trim().min(1, "Enter your username"), password: z.string().min(1, "Enter your password"), code: z.string().optional() })
 const NEEDS_CODE = "Enter the 6-digit code"
@@ -93,13 +93,13 @@ function FormError({ text }: { text: string }) {
   )
 }
 
-function SetupScreen({ needToken, onDone }: { needToken: boolean; onDone: () => void }) {
+function SetupScreen({ needToken, askFree, onDone }: { needToken: boolean; askFree: boolean; onDone: () => void }) {
   const [error, setError] = useState("")
-  const form = useForm({ resolver: zodResolver(setupSchema), defaultValues: { username: "", password: "", confirm: "", setupToken: "" } })
+  const form = useForm({ resolver: zodResolver(setupSchema), defaultValues: { username: "", password: "", confirm: "", setupToken: "", freeProviders: false } })
   const submit = form.handleSubmit(async (v) => {
     setError("")
     try {
-      const r = await api<{ token: string }>("/api/auth/setup", { method: "POST", json: { username: v.username, password: v.password, setupToken: v.setupToken || undefined } })
+      const r = await api<{ token: string }>("/api/auth/setup", { method: "POST", json: { username: v.username, password: v.password, setupToken: v.setupToken || undefined, freeProviders: askFree ? v.freeProviders : undefined } })
       setToken(r.token)
       toast.success("Account created")
       onDone()
@@ -113,6 +113,7 @@ function SetupScreen({ needToken, onDone }: { needToken: boolean; onDone: () => 
       <TextField control={form.control} name="password" label="Password" required type="password" autoComplete="new-password" description="At least 8 characters" />
       <TextField control={form.control} name="confirm" label="Confirm password" required type="password" autoComplete="new-password" />
       {needToken && <TextField control={form.control} name="setupToken" label="Setup token" required type="password" description="The ADMIN_TOKEN value the server was started with" />}
+      {askFree && <SwitchField control={form.control} name="freeProviders" label="Use the free providers that need no key" description="Pollinations, Kilo, OVHcloud, AI Horde, APILLMFree and LLM7. Your prompts are sent to them. You can change this later under Keys." />}
       {error && <FormError text={error} />}
       <Button size="lg" disabled={form.formState.isSubmitting} onClick={submit}>
         {form.formState.isSubmitting && <Spinner />}
@@ -191,7 +192,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (!status.data && status.errorUpdatedAt > 0) return <OfflineScreen title="Can't reach the Gateway server" hint="Make sure the api is running. This screen goes away by itself when it answers." onRetry={retry} />
   if (!status.data) return <GatewayLoader full label="Starting Gateway…" />
   if (status.data.authDisabled) return <>{children}</>
-  if (status.data.setupRequired) return <SetupScreen needToken={status.data.setupTokenRequired} onDone={done} />
+  if (status.data.setupRequired) return <SetupScreen needToken={status.data.setupTokenRequired} askFree={status.data.askFreeProviders} onDone={done} />
   if (!signedIn) return <LoginScreen onDone={done} />
   return <>{children}</>
 }

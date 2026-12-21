@@ -17,6 +17,7 @@ import { decrypt, encrypt, newGatewayKey, sha256 } from "../lib/crypto.js";
 import { usageFor } from "../gateway/router.js";
 import { VERSION } from "../lib/version.js";
 import { OFFERED, PRESETS } from "../providers/presets.js";
+import { fetchKeylessModels } from "../gateway/keyless.js";
 import { ADAPTER_TYPES, getAdapter } from "../providers/registry.js";
 import { AUTH_METHODS, UpstreamError } from "../providers/types.js";
 import { authOptionsFor, authOptionsForPreset } from "../providers/auth-options.js";
@@ -129,6 +130,14 @@ admin.patch(
   zValidator("json", z.object({ name: z.string().min(1).optional(), baseUrl: z.string().url().optional(), enabled: z.boolean().optional() })),
   async (c) => {
     const [row] = await db.update(providers).set(c.req.valid("json")).where(eq(providers.id, idParam(c))).returning();
+    if (row && c.req.valid("json").enabled) {
+      // a key-less provider added switched off has its account off too: one switch turns both on
+      const mine = await db.select().from(accounts).where(eq(accounts.providerId, row.id));
+      if (mine.length && mine.every((a) => a.authMethod === "none" && !a.enabled)) {
+        await db.update(accounts).set({ enabled: true }).where(eq(accounts.providerId, row.id));
+        void fetchKeylessModels();
+      }
+    }
     return row ? c.json(row) : c.json({ error: "not found" }, 404);
   },
 );

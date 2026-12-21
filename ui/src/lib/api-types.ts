@@ -107,7 +107,7 @@ export type Settings = {
   adapters: string[]
 }
 
-export type AuthStatus = { authDisabled: boolean; setupRequired: boolean; setupTokenRequired: boolean }
+export type AuthStatus = { authDisabled: boolean; setupRequired: boolean; setupTokenRequired: boolean; askFreeProviders: boolean }
 export type Role = "admin" | "viewer"
 export type Me = { id: number; username: string; role: Role; totpEnabled: boolean; displayName?: string; createdAt?: string }
 export type SessionRow = { id: number; userAgent: string; createdAt: string; expiresAt: string; current: boolean }

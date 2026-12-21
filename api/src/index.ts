@@ -47,10 +47,10 @@ await fixKeylessProviders();
 const removed = await removeKeylessProviders();
 if (removed) console.log(`removed ${removed} provider(s) with no key`);
 const added = await addKeylessProviders();
-if (added.length) console.log(`added ${added.length} providers that need no key`);
+if (added.length) console.log(`added ${added.length} providers that need no key (switch them on or off under Keys)`);
 // fetch the models of every key-less provider that has none yet (the new ones, and any that was down when added), then test them in the background
 void (async () => {
-  const todo = [...new Set([...added, ...(await unsyncedKeylessAccounts())])];
+  const todo = await unsyncedKeylessAccounts(); // only the ones that are switched on
   for (const id of todo) await syncAccountModels(id).catch(() => undefined);
   if (todo.length) kickAutoRoutes(todo[todo.length - 1]!);
 })();
