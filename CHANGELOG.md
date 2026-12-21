@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.1.2 (2026-12-21)
+
+- Ask before using the free providers that need no key
+
 ## 1.1.1 (2026-12-21)
 
 - Update README numbers and screenshots; remove the empty Language row
