@@ -99,7 +99,7 @@ describe("dry run and manual agents", () => {
     expect(done[0].written).toBe(false);
     expect(readdirSync(home)).toEqual([]);
   });
-  it("agents with no safe file to edit only show the values, with the key masked", () => {
+  it("agents with no safe file to edit only show the values, with the key left out", () => {
     const p = setup.plan("cursor", { home, origin, key });
     expect(p.files).toEqual([]);
     expect(p.values.join("\n")).toContain("/v1");

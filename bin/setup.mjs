@@ -9,7 +9,6 @@ import { dirname, join } from "node:path";
 
 export const tools = () => JSON.parse(readFileSync(new URL("./tools.json", import.meta.url), "utf8"));
 const MARK = (open) => (open ? "# >>> gateway-ai (managed; remove this block to undo)" : "# <<< gateway-ai");
-export const mask = (key) => (key.length <= 10 ? "••••" : `${key.slice(0, 5)}…${key.slice(-3)}`);
 const expand = (p, home) => (p.startsWith("~/") ? join(home, p.slice(2)) : p);
 const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
 
@@ -28,7 +27,7 @@ export function plan(id, { home = homedir(), origin, key, model = "auto", overwr
   if (!tool) throw new Error(`Unknown agent "${id}". Run  gateway-ai setup --list`);
   const base = `${origin.replace(/\/+$/, "")}/v1`;
   const notes = [tool.note];
-  const values = [`Base URL  ${base}`, `API key   ${mask(key)}`, `Model     ${model}`];
+  const values = [`Base URL  ${base}`, "API key   your gateway key (not shown)", `Model     ${model}`];
   if (tool.how === "manual") return { tool, files: [], notes, values };
   const file = expand(tool.file, home);
   const current = read(file);
@@ -64,7 +63,7 @@ export function plan(id, { home = homedir(), origin, key, model = "auto", overwr
     // top-level keys must come before any table, so they go first; the table goes last
     const rest = (current ?? "").replace(/# >>> gateway-ai[\s\S]*?# <<< gateway-ai\n*/g, "").replace(/^\n+/, "").replace(/\n+$/, "");
     const text = `${MARK(true)}\n${top}\n${MARK(false)}\n\n${rest ? `${rest}\n\n` : ""}${MARK(true)}\n${table}\n${MARK(false)}\n`;
-    return { tool, files: [{ file, text, existed: current != null }], notes: [...notes, `Set the key in your shell:  export GATEWAY_API_KEY=${mask(key)}   (use your real key)`], values };
+    return { tool, files: [{ file, text, existed: current != null }], notes: [...notes, `Set the key in your shell:  export GATEWAY_API_KEY=ar-...   (use your real key)`], values };
   }
   if (tool.how === "rc") {
     const body = `provider add gateway --type completions --base-url ${JSON.stringify(base)} --api-key ${JSON.stringify(key)}\nmodel add gateway/${model} --name ${JSON.stringify(model)} --context-window 128000`;
