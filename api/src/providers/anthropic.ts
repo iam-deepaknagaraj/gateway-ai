@@ -1,3 +1,4 @@
+import { egressFetch } from "../lib/egress.js";
 import { authHeaders, fetchModelIds, fetchModelInfos, trimUrl, type Adapter } from "./types.js";
 
 /* ───────── OpenAI → Anthropic request ───────── */
@@ -8,23 +9,25 @@ type Block = Json;
 const textOf = (c: unknown): string =>
   typeof c === "string" ? c : Array.isArray(c) ? c.filter((p) => p?.type === "text").map((p) => p.text).join("") : "";
 
+const mark = (x: Json) => (x?.cache_control ? { cache_control: x.cache_control } : {});
+
 function asBlocks(content: unknown): Block[] {
   if (typeof content === "string") return content ? [{ type: "text", text: content }] : [];
   if (!Array.isArray(content)) return [];
   const out: Block[] = [];
   for (const p of content) {
-    if (p?.type === "text" && p.text) out.push({ type: "text", text: p.text });
+    if (p?.type === "text" && p.text) out.push({ type: "text", text: p.text, ...mark(p) });
     else if (p?.type === "image_url") {
       const url: string = typeof p.image_url === "string" ? p.image_url : p.image_url?.url ?? "";
       const m = /^data:([^;]+);base64,(.*)$/s.exec(url);
-      out.push({ type: "image", source: m ? { type: "base64", media_type: m[1], data: m[2] } : { type: "url", url } });
+      out.push({ type: "image", source: m ? { type: "base64", media_type: m[1], data: m[2] } : { type: "url", url }, ...mark(p) });
     }
   }
   return out;
 }
 
 export function toAnthropicRequest(body: Json, model: string): Json {
-  const system: string[] = [];
+  const system: Block[] = [];
   const messages: { role: "user" | "assistant"; content: Block[] }[] = [];
   const push = (role: "user" | "assistant", blocks: Block[]) => {
     if (!blocks.length) return;
@@ -34,7 +37,7 @@ export function toAnthropicRequest(body: Json, model: string): Json {
   };
 
   for (const m of (body.messages as Json[]) ?? []) {
-    if (m.role === "system" || m.role === "developer") system.push(textOf(m.content));
+    if (m.role === "system" || m.role === "developer") system.push(...asBlocks(m.content));
     else if (m.role === "user") push("user", asBlocks(m.content));
     else if (m.role === "assistant") {
       const blocks = asBlocks(m.content);
@@ -45,11 +48,11 @@ export function toAnthropicRequest(body: Json, model: string): Json {
         } catch {
           /* keep {} */
         }
-        blocks.push({ type: "tool_use", id: tc.id, name: tc.function?.name, input });
+        blocks.push({ type: "tool_use", id: tc.id, name: tc.function?.name, input, ...mark(tc) });
       }
       push("assistant", blocks);
     } else if (m.role === "tool") {
-      push("user", [{ type: "tool_result", tool_use_id: m.tool_call_id, content: textOf(m.content) }]);
+      push("user", [{ type: "tool_result", tool_use_id: m.tool_call_id, content: textOf(m.content), ...mark(m) }]);
     }
   }
 
@@ -58,7 +61,7 @@ export function toAnthropicRequest(body: Json, model: string): Json {
     max_tokens: body.max_tokens ?? body.max_completion_tokens ?? 4096, // required by Anthropic
     messages,
   };
-  if (system.length) out.system = system.join("\n\n");
+  if (system.length) out.system = system.some((b) => b.cache_control) ? system : system.map((b) => b.text).join("\n\n");
   if (typeof body.temperature === "number") out.temperature = Math.min(body.temperature, 1); // Anthropic caps at 1
   if (typeof body.top_p === "number") out.top_p = body.top_p;
   if (body.stop) out.stop_sequences = Array.isArray(body.stop) ? body.stop : [body.stop];
@@ -70,6 +73,7 @@ export function toAnthropicRequest(body: Json, model: string): Json {
       name: t.function.name,
       description: t.function.description,
       input_schema: t.function.parameters ?? { type: "object", properties: {} },
+      ...mark(t),
     }));
     const tc = body.tool_choice;
     if (tc === "required") out.tool_choice = { type: "any" };
@@ -81,6 +85,13 @@ export function toAnthropicRequest(body: Json, model: string): Json {
 
 /* ───────── Anthropic → OpenAI response ───────── */
 
+/** OpenAI counts cached input inside prompt_tokens; Anthropic reports it beside input_tokens. */
+function usageOf(u: Json | undefined, output: number) {
+  const cached = u?.cache_read_input_tokens ?? 0;
+  const input = (u?.input_tokens ?? 0) + cached + (u?.cache_creation_input_tokens ?? 0);
+  return { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, ...(cached ? { prompt_tokens_details: { cached_tokens: cached } } : {}) };
+}
+
 const finishReason = (r?: string | null) =>
   r === "max_tokens" ? "length" : r === "tool_use" ? "tool_calls" : r === "refusal" ? "content_filter" : "stop";
 
@@ -90,8 +101,6 @@ export function fromAnthropicResponse(j: Json): Json {
   const calls = blocks
     .filter((b) => b.type === "tool_use")
     .map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
-  const pt = j.usage?.input_tokens ?? 0;
-  const ct = j.usage?.output_tokens ?? 0;
   return {
     id: `chatcmpl-${j.id}`,
     object: "chat.completion",
@@ -104,7 +113,7 @@ export function fromAnthropicResponse(j: Json): Json {
         finish_reason: finishReason(j.stop_reason),
       },
     ],
-    usage: { prompt_tokens: pt, completion_tokens: ct, total_tokens: pt + ct },
+    usage: usageOf(j.usage, j.usage?.output_tokens ?? 0),
   };
 }
 
@@ -116,7 +125,7 @@ export function anthropicStreamToOpenAI(src: ReadableStream<Uint8Array>, model: 
   let buf = "";
   let id = `chatcmpl-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
-  let inTok = 0;
+  let started: Json | undefined; // input counts arrive with the first event
   let toolCount = 0;
   const toolOfBlock = new Map<number, number>();
 
@@ -127,7 +136,7 @@ export function anthropicStreamToOpenAI(src: ReadableStream<Uint8Array>, model: 
     switch (ev.type) {
       case "message_start":
         id = `chatcmpl-${ev.message?.id ?? Date.now()}`;
-        inTok = ev.message?.usage?.input_tokens ?? 0;
+        started = ev.message?.usage;
         emit(chunk({ role: "assistant", content: "" }));
         break;
       case "content_block_start":
@@ -144,7 +153,7 @@ export function anthropicStreamToOpenAI(src: ReadableStream<Uint8Array>, model: 
         break;
       case "message_delta": {
         const out = ev.usage?.output_tokens ?? 0;
-        emit(chunk({}, finishReason(ev.delta?.stop_reason), { prompt_tokens: inTok, completion_tokens: out, total_tokens: inTok + out }));
+        emit(chunk({}, finishReason(ev.delta?.stop_reason), usageOf(started, out)));
         break;
       }
       case "error":
@@ -191,7 +200,7 @@ export const anthropic: Adapter = {
   requiresKey: true,
   async chat({ baseUrl, apiKey, auth, model, body, signal }) {
     const req = toAnthropicRequest(body, model);
-    const res = await fetch(`${trimUrl(baseUrl)}/messages`, { method: "POST", headers: headers(apiKey, auth), body: JSON.stringify(req), signal });
+    const res = await egressFetch(`${trimUrl(baseUrl)}/messages`, { method: "POST", headers: headers(apiKey, auth), body: JSON.stringify(req), signal });
     if (!res.ok) {
       const text = await res.text();
       let message = text;

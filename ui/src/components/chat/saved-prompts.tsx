@@ -1,33 +1,25 @@
 import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { api, onError } from "@/lib/api"
+import { usePrompts } from "@/components/prompts"
 import { BookmarkPlus, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 type Saved = { name: string; text: string }
-const KEY = "ai-routes-saved-prompts"
 const BUILT_IN: Saved[] = [
   { name: "Short answers", text: "Answer as briefly as you can. No preamble, no repeating the question." },
   { name: "Explain simply", text: "Explain things in plain language for a beginner. Use a small example, and avoid jargon unless you define it." },
   { name: "Code reviewer", text: "You are a careful senior engineer. Review the code I paste: point out bugs first, then risks, then style. Be specific and show fixes." },
   { name: "Translator", text: "Translate everything I write into English (or into the language I name). Keep the tone. Reply with the translation only." },
 ]
-const load = (): Saved[] => {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "[]")
-    return Array.isArray(v) ? v.filter((x) => x && typeof x.name === "string" && typeof x.text === "string") : []
-  } catch {
-    return []
-  }
-}
-
-/** One-click system prompts: a few built-in ones, plus your own saved in this browser. */
+/** One-click system prompts: a few built-in ones, plus the ones in your prompt library. */
 export function SavedPrompts({ current, onPick }: { current: string; onPick: (text: string) => void }) {
-  const [mine, setMine] = useState<Saved[]>(load)
+  const qc = useQueryClient()
+  const mine: Saved[] = usePrompts().data ?? []
   const [name, setName] = useState("")
-  const store = (next: Saved[]) => {
-    setMine(next)
-    localStorage.setItem(KEY, JSON.stringify(next))
-  }
+  const put = useMutation({ mutationFn: (next: Saved[]) => api<Saved[]>("/api/prompts", { method: "PUT", json: next }), onSuccess: (v) => qc.setQueryData(["prompts"], v), onError })
+  const store = (next: Saved[]) => put.mutate(next)
   const save = () => {
     const n = name.trim()
     if (!n || !current.trim()) return

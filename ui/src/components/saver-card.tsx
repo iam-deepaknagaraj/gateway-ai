@@ -8,7 +8,38 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
-type Saver = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean; dropRepeats: boolean; firstReplySeconds: number | null }
+type Saver = { shortenToolOutput: boolean; responseCache: boolean; trimTools: boolean; dropRepeats: boolean; firstReplySeconds: number | null; selectTools: boolean; capShortTasks: boolean; summarizeOverTokens: number | null; cacheMinutes: number; cacheToDisk: boolean }
+
+function Toggle({ id, label, hint, checked, busy, onChange }: { id: string; label: string; hint: string; checked: boolean; busy: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-3">
+        <Switch id={id} checked={checked} disabled={busy} onCheckedChange={onChange} />
+        <Label htmlFor={id}>{label}</Label>
+      </div>
+      <p className="text-sm text-muted-foreground">{hint}</p>
+    </div>
+  )
+}
+
+function NumberSetting({ id, label, hint, value, min, max, allowEmpty, busy, onSave }: { id: string; label: string; hint?: string; value: number | null; min: number; max: number; allowEmpty?: boolean; busy: boolean; onSave: (v: number | null) => void }) {
+  const [text, setText] = useState(value == null ? "" : String(value))
+  useEffect(() => setText(value == null ? "" : String(value)), [value])
+  const n = text.trim() === "" ? null : Number(text)
+  const valid = n === null ? !!allowEmpty : Number.isInteger(n) && n >= min && n <= max
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <div className="flex items-center gap-2">
+        <Input id={id} className="w-32" inputMode="numeric" placeholder={allowEmpty ? "off" : ""} value={text} aria-invalid={!valid} onChange={(e) => setText(e.target.value)} />
+        <Button size="sm" variant="outline" disabled={busy || !valid || n === value} onClick={() => onSave(n)}>
+          Save
+        </Button>
+      </div>
+      {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+    </div>
+  )
+}
 
 export function SaverCard() {
   const qc = useQueryClient()
@@ -17,7 +48,8 @@ export function SaverCard() {
     mutationFn: (body: Partial<Saver>) => api<Saver>("/api/saver", { method: "PUT", json: body }),
     onSuccess: (v, sent) => {
       qc.setQueryData(["saver"], v)
-      if (sent.firstReplySeconds !== undefined) toast.success(v.firstReplySeconds ? `A model gets ${v.firstReplySeconds} seconds to start answering` : "The wait for a first reply is automatic again")
+      if (sent.selectTools !== undefined || sent.capShortTasks !== undefined || sent.summarizeOverTokens !== undefined || sent.cacheMinutes !== undefined || sent.cacheToDisk !== undefined) toast.success("Saved")
+      else if (sent.firstReplySeconds !== undefined) toast.success(v.firstReplySeconds ? `A model gets ${v.firstReplySeconds} seconds to start answering` : "The wait for a first reply is automatic again")
       else if (sent.dropRepeats !== undefined) toast.success(v.dropRepeats ? "Repeated results will be replaced by a pointer" : "Repeated results are sent in full")
       else if (sent.trimTools !== undefined) toast.success(v.trimTools ? "Long tool descriptions will be shortened" : "Tool lists are sent in full")
       else if (sent.responseCache !== undefined) toast.success(v.responseCache ? "Repeated requests are answered from memory" : "Every request goes to a provider")
@@ -62,8 +94,17 @@ export function SaverCard() {
             <Switch id="response-cache" checked={saver.data?.responseCache ?? false} disabled={!saver.data || save.isPending} onCheckedChange={(v) => save.mutate({ responseCache: v })} />
             <Label htmlFor="response-cache">Reuse answers to repeated requests</Label>
           </div>
-          <p className="text-sm text-muted-foreground">An identical request sent again within 10 minutes is answered from memory and uses no quota. Only for requests that ask for a repeatable answer (temperature 0) and for embeddings.</p>
+          <p className="text-sm text-muted-foreground">An identical request sent again within the time below is answered from memory and uses no quota. Only for requests that ask for a repeatable answer (temperature 0) and for embeddings.</p>
         </div>
+        {saver.data && (
+          <>
+            <NumberSetting id="cache-minutes" label="Keep saved answers for (minutes)" value={saver.data.cacheMinutes} min={1} max={10080} busy={save.isPending} onSave={(v) => v != null && save.mutate({ cacheMinutes: v })} />
+            <Toggle id="cache-disk" label="Keep saved answers after a restart" hint="Answers are stored encrypted in Gateway's database instead of only in memory." checked={saver.data.cacheToDisk} busy={save.isPending} onChange={(v) => save.mutate({ cacheToDisk: v })} />
+            <Toggle id="select-tools" label="Send only the tools likely to be needed" hint="With more than 20 tools, those unrelated to the conversation are left out. A model may then miss a tool: switch this off if an agent says it cannot do something." checked={saver.data.selectTools} busy={save.isPending} onChange={(v) => save.mutate({ selectTools: v })} />
+            <Toggle id="cap-short" label="Limit answers to small background jobs" hint="Chat titles and commit messages that set no limit get 1,000 tokens at most." checked={saver.data.capShortTasks} busy={save.isPending} onChange={(v) => save.mutate({ capShortTasks: v })} />
+            <NumberSetting id="summarize" label="Summarise old messages above (tokens)" hint="Empty means off. A model writes the summary, which uses some quota and can lose detail. The newest messages are always sent as they are." value={saver.data.summarizeOverTokens} min={2000} max={1000000} allowEmpty busy={save.isPending} onSave={(v) => save.mutate({ summarizeOverTokens: v })} />
+          </>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor="first-reply">How long a model may take to start answering (seconds)</Label>
           <div className="flex items-center gap-2">

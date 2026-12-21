@@ -33,3 +33,4 @@ ai-routes-*.json
 # The npm package, built by scripts/pack.mjs
 release/
 *.tgz
+.redesign-data/

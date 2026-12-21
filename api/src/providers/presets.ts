@@ -227,6 +227,37 @@ const BASE_PRESETS: Preset[] = [
   key({ id: "verda", name: "Verda", baseUrl: "https://inference.verda.com/v1", category: "inference", note: "GPU cloud (formerly DataCrunch) with hosted open models" }),
   key({ id: "morpheus", name: "Morpheus", baseUrl: "https://api.mor.org/api/v1", category: "inference", note: "Decentralized open-model network" }),
   key({ id: "asi1", name: "ASI:One", baseUrl: "https://api.asi1.ai/v1", category: "frontier", note: "Fetch.ai's ASI:One models" }),
+  // Added 2026-12-18 from freellmapi's provider list. Each endpoint answered a model-list request (200, or 401 asking for a key) when tested; the Free flag follows what freellmapi's own notes say about free routes, and can change.
+  key({ id: "freeinference", name: "FreeInference", baseUrl: "https://freeinference.org/v1", category: "aggregator", freeTier: true, note: "Free chat routes with an API key. Listed in freellmapi's providers" }),
+  key({ id: "freemodel", name: "FreeModel", baseUrl: "https://freemodel.in/v1", category: "aggregator", freeTier: true, note: "Free chat routes with an API key" }),
+  key({ id: "inferbase", name: "Inferbase", baseUrl: "https://api.inferbase.ai/v1", category: "aggregator", freeTier: true, note: "Free managed chat shares a monthly request and a daily usage allowance" }),
+  key({ id: "iteracompute", name: "IteraCompute", baseUrl: "https://api.iteracompute.com/v1", category: "aggregator", freeTier: true, note: "Free tier: one monthly token allowance for the whole account, no overage" }),
+  key({ id: "kiosapi", name: "KiosAPI", baseUrl: "https://api.kiosapi.id/v1", category: "aggregator", freeTier: true, note: "Some named routes are free" }),
+  key({ id: "llmtr", name: "LLMTR", baseUrl: "https://llmtr.com/v1", category: "aggregator", freeTier: true, note: "Selected zero-priced routes with renewable daily quotas" }),
+  key({ id: "lucidity", name: "Lucidity", baseUrl: "https://composite.lucidity.sh/v1", category: "aggregator", freeTier: true, note: "Routes ending in :free cost nothing" }),
+  key({ id: "meldport", name: "Meldport", baseUrl: "https://api.meldport.com/v1", category: "aggregator", freeTier: true, note: "Routes ending in :free cost nothing" }),
+  key({ id: "novai", name: "NovAI", baseUrl: "https://aiapi-pro.com/v1", category: "aggregator", freeTier: true, note: "Daily free allowance on some GLM routes" }),
+  key({ id: "plugsky", name: "Plugsky", baseUrl: "https://plugsky.com/v1", category: "aggregator", freeTier: true, note: "Permanent free chat aliases" }),
+  key({ id: "router9", name: "Router9", baseUrl: "https://api.router9.com/v1", category: "aggregator", freeTier: true, note: "Free plan shares monthly credits" }),
+  key({ id: "typhoon", name: "Typhoon", baseUrl: "https://api.opentyphoon.ai/v1", category: "frontier", freeTier: true, note: "Free, rate-limited research API (not a credit grant)" }),
+  key({ id: "cheapllm", name: "cheapllm.shop", baseUrl: "https://cheapllm.shop/v1", category: "aggregator", freeTier: true, note: "One model; free tier of a few thousand tokens an hour" }),
+  key({ id: "gizmo", name: "Gizmo", baseUrl: "https://api.gizmoplatforms.com/api/v1", category: "aggregator", freeTier: true, note: "Routes ending in :free are recurring-free" }),
+  key({ id: "nabh", name: "Nabh", baseUrl: "https://api.nabh.cloud/v1", category: "aggregator", freeTier: true, note: "Free plan has monthly credits and limits for the whole account" }),
+  key({ id: "septor", name: "Septor", baseUrl: "https://api.septorlabs.com/v1", category: "aggregator", freeTier: true, note: "Zero-price models share a daily quota" }),
+  key({ id: "simplellm", name: "SimpleLLM", baseUrl: "https://api.simplellm.eu/v1", category: "inference", freeTier: true, note: "Models named free-... are free" }),
+  key({ id: "zro", name: "Zro", baseUrl: "https://zro.moonmath.ai/v1", category: "inference", freeTier: true, note: "Free DeepSeek usage that resets daily" }),
+  key({ id: "dreamprompting", name: "DreamPrompting", baseUrl: "https://dreamprompting.com/api/v1", category: "aggregator", freeTier: true, note: "Some routes end in :free" }),
+  key({ id: "tokenreply", name: "TokenReply", baseUrl: "https://api.tokenreply.com/v1", category: "aggregator", freeTier: true, note: "Mixed free, trial and paid models; some free ones need a linked Discord account" }),
+  key({ id: "clod", name: "Clod", baseUrl: "https://api.clod.io/v1", category: "aggregator", note: "Large model roster behind one key" }),
+  key({ id: "kado", name: "Kado AI", baseUrl: "https://api.kado.so/v1", category: "aggregator", note: "Daily gateway; one key" }),
+  key({ id: "meganova", name: "MegaNova", baseUrl: "https://api.meganova.ai/v1", category: "aggregator", note: "Roster of 150+ models behind one key" }),
+  key({ id: "munito", name: "Munito", baseUrl: "https://api.munito.ai/inference/v1", category: "inference", note: "Hosted open models" }),
+  key({ id: "ainative", name: "AINative", baseUrl: "https://api.ainative.studio/api/v1", category: "aggregator", note: "One key for many models" }),
+  key({ id: "bai", name: "B.AI", baseUrl: "https://api.b.ai/v1", category: "aggregator", note: "Gateway; its only free route has been a limited-time promo" }),
+  key({ id: "pollinations-key", name: "Pollinations (API key)", baseUrl: "https://gen.pollinations.ai/v1", category: "aggregator", note: "The keyed Pollinations API with a wide roster; the anonymous tier is listed separately as Pollinations" }),
 ];
+
+/** The Add key list is kept short on purpose: the free-tier providers worth using. Others still resolve by id, and anything else can be added as a custom provider. */
+export const OFFERED = new Set(["freeinference", "freemodel", "inferbase", "iteracompute", "kiosapi", "llmtr", "lucidity", "meldport", "novai", "plugsky", "router9", "typhoon", "cheapllm", "gizmo", "nabh", "septor", "simplellm", "zro", "dreamprompting", "tokenreply", "openrouter", "groq", "gemini", "nvidia", "cloudflare-workers", "cohere", "cerebras", "sambanova", "mistral", "github", "huggingface", "zhipu"]);
 
 export const PRESETS: Preset[] = BASE_PRESETS.map((p) => ({ ...p, ...PRESET_INFO[p.id], ...presetMeta(p.id) }));

@@ -6,6 +6,7 @@ import { getAdapter } from "../providers/registry.js";
 import { syncAccountModels } from "./model-sync.js";
 import { chats } from "./chat-capable.js";
 import { accessAllows, UpstreamError } from "../providers/types.js";
+import { withAccountProxy } from "../lib/egress.js";
 
 export interface TestOut {
   ok: boolean;
@@ -28,14 +29,14 @@ export async function testAccountModel(accountId: number, model: string, prompt?
   const started = Date.now();
   let out: TestOut;
   try {
-    const res = await getAdapter(prov.type).chat({
+    const res = await withAccountProxy(acc, () => getAdapter(prov.type).chat({
       baseUrl: prov.baseUrl,
       apiKey: decrypt(acc.encryptedCredential),
       auth: acc.authMethod,
       model,
       body: { messages: [{ role: "user", content: prompt?.trim() || "Reply with the single word: pong" }], stream: false, ...(maxTokens ? { max_tokens: maxTokens } : {}) },
       signal: AbortSignal.timeout(30_000),
-    });
+    }));
     const text = await res.text();
     let j: any = null;
     try {

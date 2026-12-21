@@ -1,0 +1,79 @@
+{
+  "version": "2026.12.18",
+  "generatedAt": "2026-12-18T00:00:00Z",
+  "models": [
+    {
+      "platform": "groq",
+      "modelId": "openai/gpt-oss-120b",
+      "limits": {
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 8000,
+        "tpd": 200000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    },
+    {
+      "platform": "groq",
+      "modelId": "openai/gpt-oss-20b",
+      "limits": {
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 8000,
+        "tpd": 200000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    },
+    {
+      "platform": "groq",
+      "modelId": "openai/gpt-oss-safeguard-20b",
+      "limits": {
+        "rpm": 3,
+        "rpd": 100,
+        "tpm": 2000,
+        "tpd": 200000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    },
+    {
+      "platform": "groq",
+      "modelId": "qwen/qwen3.8-27b",
+      "limits": {
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 8000,
+        "tpd": 200000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    },
+    {
+      "platform": "groq",
+      "modelId": "meta-llama/llama-prompt-guard-2-22m",
+      "limits": {
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 15000,
+        "tpd": 500000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    },
+    {
+      "platform": "groq",
+      "modelId": "meta-llama/llama-prompt-guard-2-86m",
+      "limits": {
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 15000,
+        "tpd": 500000
+      },
+      "source": "https://console.groq.com/docs/rate-limits",
+      "checked": "2026-12-18"
+    }
+  ],
+  "quirks": []
+}

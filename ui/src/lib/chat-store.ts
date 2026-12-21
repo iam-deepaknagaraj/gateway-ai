@@ -1,5 +1,5 @@
 // Playground conversations live in this browser (localStorage). Attached images are not kept, only a count.
-export type ChatMeta = { account: string | null; accountLabel?: string | null; provider?: string | null; model?: string | null; asked?: string; fallbacks: string | null; ms: number; tokens?: string; noTokens?: boolean; tokensIn?: number; tokensOut?: number }
+export type ChatMeta = { account: string | null; accountLabel?: string | null; requestId?: string; rating?: number | null; provider?: string | null; model?: string | null; asked?: string; fallbacks: string | null; ms: number; tokens?: string; noTokens?: boolean; tokensIn?: number; tokensOut?: number }
 export type ChatStep = { kind: "plan" | "try" | "fail" | "answer"; text: string; provider?: string }
 export type ChatSource = { url: string; title?: string; snippet?: string }
 export type ChatMsg = { id: string; role: "user" | "assistant"; content: string; images?: string[]; imageCount?: number; error?: boolean; meta?: ChatMeta; steps?: ChatStep[]; thinking?: string; sources?: ChatSource[] }

@@ -1,6 +1,5 @@
 // Mirrors the api's responses (api/src/routes/admin.ts). Kept in sync by hand.
 export type PlanKind = "free" | "subscription" | "paid"
-export type Strategy = "priority" | "round-robin" | "least-used" | "free-first" | "fastest" | "cheapest" | "adaptive" | "quota"
 
 export type AuthMethod = "bearer" | "api-key" | "x-api-key" | "none"
 export type AuthOption = { id: string; method: AuthMethod; label: string; hint?: string; secretLabel?: string; optional?: boolean; oauth?: "openrouter"; keyUrl?: string }
@@ -13,6 +12,7 @@ export type Account = {
   providerId: number
   providerName: string
   label: string
+  keyHint?: string
   planKind: PlanKind
   modelAccess: "any" | "free" | "paid"
   enabled: boolean
@@ -27,6 +27,11 @@ export type Account = {
   createdAt: string
   monthlyBudgetUsd: number | null
   monthSpendUsd: number
+  /** A monthly token budget typed on this key ("30M"); empty = use the published one. */
+  monthlyTokenBudget?: string
+  /** A proxy is set for this key; only its host is ever sent to the browser. */
+  hasProxy?: boolean
+  proxyHost?: string | null
   /** What the provider itself last reported in its rate-limit headers. */
   rlReqLimit: number | null
   rlReqRemaining: number | null
@@ -40,9 +45,6 @@ export type Account = {
   context?: { models: number; known: number; min: number | null; max: number | null }
 }
 
-export type RouteTarget = { context?: number | null; id: number; routeId: number; providerId: number; upstreamModel: string; accountId: number | null; position: number; record?: { total: number; ok: number; avgMs: number | null } | null; agent?: { status: string; note: string | null } | null }
-export type Route = { id: number; alias: string; strategy: Strategy; enabled: boolean; auto?: boolean; maxTokens?: number | null; concise?: boolean; createdAt: string; targets: RouteTarget[] }
-
 export type GatewayKey = {
   id: number
   name: string
@@ -53,7 +55,10 @@ export type GatewayKey = {
   rpm: number | null
   dailyTokens: number | null
   dailyBudgetUsd: number | null
+  defaultModel?: string | null
   allowedModels: string[] | null
+  /** A client profile: put in front of every request made with this key. */
+  systemPrompt?: string | null
   usage: { requests: number; tokens: number; cost: number }
 }
 
@@ -61,6 +66,7 @@ export type AppAlert = { level: "error" | "warn" | "info"; kind: string; title: 
 
 export type LogRow = {
   upstreamModel?: string | null; picked?: string | null; tokenParts?: TokenParts | null; savedTokens?: number | null; notes?: string | null // the model that was really called; null on older requests
+  cachedTokens?: number | null; requestId?: string | null; why?: string | null; rating?: number | null
   id: number
   ts: string
   gatewayKeyId: number | null
@@ -68,6 +74,7 @@ export type LogRow = {
   model: string
   status: number
   latencyMs: number
+  ttftMs?: number | null // streamed answers only: time until the first words
   tokensIn: number | null
   tokensOut: number | null
   error: string | null
@@ -100,17 +107,6 @@ export type Settings = {
   adapters: string[]
 }
 
-export const STRATEGY_INFO: Record<Strategy, string> = {
-  priority: "Try targets in order; later ones only on failure",
-  "round-robin": "Rotate across accounts to spread load",
-  "least-used": "Prefer the account with the fewest requests in 24h",
-  "free-first": "Free accounts, then subscription, then paid",
-  adaptive: "The route's order, moving down models that have been failing or slow",
-  fastest: "Prefer the account that answered quickest in the last 24h",
-  cheapest: "Prefer the model with the lowest listed price (free first)",
-  quota: "Prefer the account with the most of its limits still free",
-}
-
 export type AuthStatus = { authDisabled: boolean; setupRequired: boolean; setupTokenRequired: boolean }
 export type Role = "admin" | "viewer"
 export type Me = { id: number; username: string; role: Role; totpEnabled: boolean; displayName?: string; createdAt?: string }
@@ -122,3 +118,9 @@ export type AuditRow = { id: number; ts: string; actor: string; method: string; 
 export type WorkingModel = { providerId: number; providerName: string; name: string; model: string; free: boolean; status: "ok" | "untested"; testMs: number | null; testedAt: string | null; accounts: number; accountIds: number[]; contextWindow: number | null; limits: { rpm?: number; rpd?: number; tpm?: number; tpd?: number; source: string; checked: string; scope: "model" | "account" } | null }
 
 export type TokenParts = { system: number; tools: number; history: number; toolResults: number; latest: number }
+
+export type RankStrategy = "balanced" | "smartest" | "fastest" | "reliable" | "custom" | "manual"
+export type RankedModel = { providerId: number; providerName: string; model: string; name: string; free: boolean; enabled: boolean; status: "ok" | "untested"; intelligence: number; speed: number; reliability: number; score: number; rank: number; contextWindow: number | null; vision: boolean; tools: boolean; rpm: number | null; notes?: string[] }
+export type Ranking = { strategy: RankStrategy; strategies: RankStrategy[]; models: RankedModel[]; testing?: boolean; step?: string }
+
+export type Pressure = { rpm: number | null; rpd: number | null; tpm: number | null; tpd: number | null; used: number | null; limits: { rpm: number | null; rpd: number | null; tpm: number | null; tpd: number | null } }

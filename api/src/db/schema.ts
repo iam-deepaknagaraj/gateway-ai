@@ -1,4 +1,4 @@
-import { pgTable, serial, text, boolean, integer, doublePrecision, timestamp, index, unique, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, boolean, integer, bigint, doublePrecision, timestamp, index, unique, jsonb } from "drizzle-orm/pg-core";
 
 export const providers = pgTable("providers", {
   id: serial("id").primaryKey(),
@@ -13,12 +13,14 @@ export const gatewayKeys = pgTable("gateway_keys", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   keyHash: text("key_hash").notNull().unique(),
+  systemPrompt: text("system_prompt"), // a client profile: put on the front of every request made with this key. null = none
   revokedAt: timestamp("revoked_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   // Optional limits (null = no limit)
   rpm: integer("rpm"), // requests per minute
   dailyTokens: integer("daily_tokens"), // tokens in the last 24 hours
   dailyBudgetUsd: doublePrecision("daily_budget_usd"), // estimated spend in the last 24 hours
+  defaultModel: text("default_model"), // what "auto" means for this key (a route, chain or provider/model). null = the normal "auto"
   allowedModels: text("allowed_models").array(), // route aliases or provider/model names; "Groq/*" allowed; null = everything
   expiresAt: timestamp("expires_at"),
   lastUsedAt: timestamp("last_used_at"),
@@ -44,9 +46,22 @@ export const usageLogs = pgTable("usage_logs", {
   notes: text("notes"), // what the gateway did to help: tool call repaired, hand-over note added
   savedTokens: integer("saved_tokens"), // estimated tokens not spent: the sum of `savings`
   savedUsd: doublePrecision("saved_usd"), // what the tokens in `savings` would have cost as input; null when the model has no known price
-  savings: jsonb("savings").$type<{ toolOutput?: number; tools?: number; repeats?: number; cache?: number }>(), // the same, by what saved them
+  savings: jsonb("savings").$type<{ toolOutput?: number; tools?: number; repeats?: number; cache?: number; compression?: number }>(), // the same, by what saved them
   conversation: text("conversation"), // a hash that groups the requests of one conversation; holds no words
-}, (t) => [index("usage_logs_account_ts").on(t.accountId, t.ts), index("usage_logs_key_ts").on(t.gatewayKeyId, t.ts)]);
+  requestId: text("request_id"), // sent back as x-ai-routes-request, so the answer can be rated
+  why: text("why"), // why this model answered, in plain words
+  rating: integer("rating"), // 1 = good answer, -1 = bad, null = not rated
+  taskType: text("task_type"), // what kind of work it was (gateway/task-type.ts)
+  redone: boolean("redone"), // the answer was not good enough: flawed, or asked for again at once
+  cachedTokens: integer("cached_tokens"), // input tokens the provider says it read from its prompt cache
+}, (t) => [index("usage_logs_request").on(t.requestId), index("usage_logs_account_ts").on(t.accountId, t.ts), index("usage_logs_key_ts").on(t.gatewayKeyId, t.ts)]);
+
+/** Saved answers, only when "keep across restarts" is on. The content is encrypted. */
+export const responseCacheRows = pgTable("response_cache", {
+  key: text("key").primaryKey(),
+  at: timestamp("at").notNull().defaultNow(),
+  data: text("data").notNull(),
+});
 
 export const routes = pgTable("routes", {
   id: serial("id").primaryKey(),
@@ -85,6 +100,8 @@ export const accounts =pgTable("accounts", {
   tpd: integer("tpd"), // tokens/day cap, sent and received together (null = unlimited)
   cooldownUntil: timestamp("cooldown_until"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  monthlyTokenBudget: text("monthly_token_budget").notNull().default(""), // a budget you typed for this key ("30M", "500K/day"); parsed by lib/budget.ts. "" = use the published one
+  proxyEncrypted: text("proxy_encrypted"), // a proxy URL for this key's requests, encrypted (it may carry a user:password). null = the global proxy, if any
   monthlyBudgetUsd: doublePrecision("monthly_budget_usd"), // stop using this account once this month's estimated spend reaches it
   // What the provider itself last reported in its rate-limit headers
   rlReqLimit: integer("rl_req_limit"),
@@ -188,3 +205,185 @@ export const accountModels = pgTable(
   },
   (t) => [unique("account_models_account_model").on(t.accountId, t.model)],
 );
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Redesign, phase 1: the catalog, the quota ledger and the chains, in the shape freellmapi uses.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * What is known about a model before any request: its rank and size tier, the limits its provider publishes and its monthly
+ * token budget. Keyed by the provider preset id (`platform`, for example "groq") so it is the same on every install.
+ * `source` says where a row came from: "derived" (worked out from the model's name), "catalog" (the signed catalog) or
+ * "user" (edited by hand; a catalog update leaves it alone).
+ */
+export const modelCatalog = pgTable(
+  "model_catalog",
+  {
+    id: serial("id").primaryKey(),
+    platform: text("platform").notNull(),
+    modelId: text("model_id").notNull(),
+    endpointScope: text("endpoint_scope").notNull().default(""), // "" for catalog models; a normalised base URL for relays
+    displayName: text("display_name"),
+    intelligenceRank: integer("intelligence_rank"), // 1 = best, within the provider
+    sizeLabel: text("size_label"), // Frontier | Large | Medium | Small
+    speedRank: integer("speed_rank"), // 1 = fastest
+    rpm: integer("rpm"),
+    rpd: integer("rpd"),
+    tpm: integer("tpm"),
+    tpd: integer("tpd"),
+    monthlyTokenBudget: text("monthly_token_budget").notNull().default(""), // a label such as "~6M"; parsed by lib/budget.ts
+    contextWindow: integer("context_window"),
+    supportsVision: boolean("supports_vision"), // null = not checked
+    supportsTools: boolean("supports_tools"),
+    modality: text("modality").notNull().default("text"),
+    enabled: boolean("enabled").notNull().default(true),
+    source: text("source").notNull().default("derived"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("model_catalog_model").on(t.platform, t.modelId, t.endpointScope)],
+);
+
+/** One row per request or token event, for the four quota windows (RPM, RPD, TPM, TPD). Pruned after a day. */
+export const rateLimitUsage = pgTable(
+  "rate_limit_usage",
+  {
+    id: serial("id").primaryKey(),
+    providerId: integer("provider_id").notNull(),
+    model: text("model").notNull(),
+    accountId: integer("account_id").notNull(),
+    kind: text("kind").notNull(), // "request" | "tokens"
+    tokens: integer("tokens").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("rate_limit_usage_lookup").on(t.providerId, t.model, t.accountId, t.kind, t.createdAt)],
+);
+
+/** A model on a key that is resting, and why. `source` decides whether the cooldown probe may end it early. */
+export const rateLimitCooldowns = pgTable(
+  "rate_limit_cooldowns",
+  {
+    id: serial("id").primaryKey(),
+    providerId: integer("provider_id").notNull(),
+    model: text("model").notNull(),
+    accountId: integer("account_id").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    setAt: timestamp("set_at").notNull().defaultNow(),
+    source: text("source").notNull().default("heuristic"), // heuristic | authoritative | credit | tier
+  },
+  (t) => [unique("rate_limit_cooldowns_target").on(t.providerId, t.model, t.accountId)],
+);
+
+/** What a provider last said about a shared quota pool, for keys that share one allowance. */
+export const providerQuotaState = pgTable(
+  "provider_quota_state",
+  {
+    id: serial("id").primaryKey(),
+    providerId: integer("provider_id").notNull(),
+    accountId: integer("account_id").notNull(),
+    poolKey: text("pool_key").notNull(), // for example "openrouter::free"
+    limitValue: integer("limit_value"),
+    remaining: integer("remaining"),
+    confidence: doublePrecision("confidence").notNull().default(0),
+    resetAt: timestamp("reset_at"),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("provider_quota_state_pool").on(t.providerId, t.accountId, t.poolKey)],
+);
+
+/**
+ * Tokens used per provider, model and calendar month. Filled by a trigger on usage_logs, so it stays right after old log
+ * rows are pruned, and no code that writes a usage row has to know about it.
+ */
+export const modelMonthlyUsage = pgTable(
+  "model_monthly_usage",
+  {
+    id: serial("id").primaryKey(),
+    providerId: integer("provider_id").notNull(),
+    model: text("model").notNull(),
+    month: text("month").notNull(), // YYYY-MM
+    tokens: bigint("tokens", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [unique("model_monthly_usage_key").on(t.providerId, t.model, t.month)],
+);
+
+/** Warnings and errors the server logged, for the Logs page. */
+export const serverLogs = pgTable(
+  "server_logs",
+  {
+    id: serial("id").primaryKey(),
+    level: text("level").notNull(),
+    source: text("source"),
+    providerId: integer("provider_id"),
+    model: text("model"),
+    event: text("event"),
+    requestId: text("request_id"),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("server_logs_created").on(t.createdAt)],
+);
+
+/** The global fallback chain: models in the order they are tried. */
+export const fallbackConfig = pgTable(
+  "fallback_config",
+  {
+    id: serial("id").primaryKey(),
+    providerId: integer("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    priority: integer("priority").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+  },
+  (t) => [unique("fallback_config_model").on(t.providerId, t.model)],
+);
+
+/** A named chain (for example "coding"), reached with the model name `auto:coding`. */
+export const profiles = pgTable("profiles", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  description: text("description").notNull().default(""),
+  active: boolean("active").notNull().default(false), // at most one; the chain `auto` follows when it is set
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const profileModels = pgTable(
+  "profile_models",
+  {
+    id: serial("id").primaryKey(),
+    profileId: integer("profile_id").notNull().references(() => profiles.id, { onDelete: "cascade" }),
+    providerId: integer("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+    priority: integer("priority").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+  },
+  (t) => [unique("profile_models_model").on(t.profileId, t.providerId, t.model)],
+);
+
+/** One logical model (for example "glm-4.7") served by several providers; a request for it only fails over inside the group. */
+export const unifiedGroups = pgTable("unified_groups", {
+  id: serial("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+});
+
+export const unifiedGroupMembers = pgTable(
+  "unified_group_members",
+  {
+    id: serial("id").primaryKey(),
+    groupId: integer("group_id").notNull().references(() => unifiedGroups.id, { onDelete: "cascade" }),
+    providerId: integer("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+    model: text("model").notNull(),
+  },
+  (t) => [unique("unified_group_members_model").on(t.groupId, t.providerId, t.model)],
+);
+
+/** A finished, non-streamed chat answer kept under the client's Idempotency-Key, so a retry gets the same answer without a second request. */
+export const idempotencyClaims = pgTable("idempotency_claims", {
+  id: serial("id").primaryKey(),
+  keyHash: text("key_hash").notNull().unique(), // SHA-256 of the gateway key id and the client's key: the key itself is never stored
+  fingerprint: text("fingerprint").notNull(), // SHA-256 of the request content
+  responseStatus: integer("response_status").notNull(),
+  responseBody: text("response_body").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});

@@ -1,0 +1,14 @@
+[
+  { "id": "claude-code", "name": "Claude Code", "how": "json", "file": "~/.claude/settings.json", "note": "Adds the gateway to the env section of your Claude Code settings." },
+  { "id": "opencode", "name": "OpenCode", "how": "json", "file": "~/.config/opencode/opencode.json", "note": "Adds a provider named gateway and makes it the default model." },
+  { "id": "codex", "name": "Codex CLI", "how": "toml", "file": "~/.codex/config.toml", "note": "Adds a provider named gateway. The key is read from the GATEWAY_API_KEY environment variable, never written to the file." },
+  { "id": "aider", "name": "Aider", "how": "yaml", "file": "~/.aider.conf.yml", "note": "Adds the base URL, key and model to your Aider config." },
+  { "id": "qwen-code", "name": "Qwen Code", "how": "json", "file": "~/.qwen/settings.json", "note": "Adds the gateway as an OpenAI provider and picks it. The key goes in the env section of the same file." },
+  { "id": "crush", "name": "Crush", "how": "rc", "file": "~/.config/crush/crushrc", "note": "Adds a provider named gateway. Pick its model in Crush with Ctrl+L." },
+  { "id": "gemini-cli", "name": "Gemini CLI", "how": "manual", "note": "Set GOOGLE_GEMINI_BASE_URL to the gateway address and GEMINI_API_KEY to your gateway key." },
+  { "id": "cursor", "name": "Cursor", "how": "manual", "note": "Settings > Models: turn on Override OpenAI Base URL and paste the values." },
+  { "id": "cline", "name": "Cline", "how": "manual", "note": "Provider: OpenAI Compatible. Paste the values." },
+  { "id": "roo", "name": "Roo Code", "how": "manual", "note": "Provider: OpenAI Compatible. Paste the values." },
+  { "id": "continue", "name": "Continue", "how": "manual", "note": "Add a model with provider openai and the apiBase below, in config.yaml." },
+  { "id": "zed", "name": "Zed", "how": "manual", "note": "In settings.json add the gateway under language_models.openai_compatible." }
+]

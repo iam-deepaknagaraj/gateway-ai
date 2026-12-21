@@ -2,7 +2,7 @@
 /**
  * Points a coding tool at this gateway by editing its settings file.
  *
- *   node setup.mjs <continue|claude-code|codex|aider|opencode|copilot|zed|goose> --key ar-... [--url http://localhost:3000] [--model auto,coding] [--context 128000] [--reply 8192] [--dry-run] [--skip-check]
+ *   node setup.mjs <continue|claude-code|codex|aider|opencode|copilot|zed|goose|qwen-code|crush> --key ar-... [--url http://localhost:3000] [--model auto,coding] [--context 128000] [--reply 8192] [--dry-run] [--skip-check]
  *
  * Only the gateway's own entries are changed; everything else in the file is kept, and the old file is copied beside it first.
  */
@@ -83,6 +83,7 @@ const TOOLS = {
         ANTHROPIC_MODEL: models[0],
         ANTHROPIC_DEFAULT_HAIKU_MODEL: models[1] ?? models[0],
         ...(models[2] ? { ANTHROPIC_DEFAULT_OPUS_MODEL: models[2] } : {}),
+        CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1", // lists the gateway's models under /model
       };
       return `${JSON.stringify(settings, null, 2)}\n`;
     },
@@ -106,6 +107,28 @@ const TOOLS = {
       return `model = ${JSON.stringify(models[0])}\nmodel_provider = "ai-routes"\n${rest ? `\n${rest}\n` : ""}\n[model_providers.ai-routes]\nname = "ai-routes"\nbase_url = ${JSON.stringify(base)}\nenv_key = "AI_ROUTES_API_KEY"\nwire_api = "responses"\n`;
     },
     next: (o) => `Codex reads the key from a variable. Set it once, then open a new terminal and run codex:\n  ${process.platform === "win32" ? `setx AI_ROUTES_API_KEY "${o.key}"` : `echo 'export AI_ROUTES_API_KEY="${o.key}"' >> ~/.profile`}`,
+  },
+  "qwen-code": {
+    path: () => join(homedir(), ".qwen", "settings.json"),
+    edit(text, path, { base, key, models }) {
+      const s = jsonFile(text, path);
+      const others = (s.modelProviders?.openai ?? []).filter((m) => m.envKey !== "AI_ROUTES_API_KEY");
+      s.env = { ...s.env, AI_ROUTES_API_KEY: key };
+      s.modelProviders = { ...s.modelProviders, openai: [...others, ...models.map((m) => ({ id: m, name: `ai-routes ${m}`, envKey: "AI_ROUTES_API_KEY", baseUrl: base }))] };
+      s.security = { ...s.security, auth: { ...s.security?.auth, selectedType: "openai" } };
+      s.model = { ...s.model, name: models[0] };
+      return `${JSON.stringify(s, null, 2)}\n`;
+    },
+    next: "Start qwen in your project folder.",
+  },
+  crush: {
+    path: () => join(homedir(), ".config", "crush", "crushrc"),
+    edit(text, _path, { base, key, models, context }) {
+      const rest = text.replace(/# >>> ai-routes[\s\S]*?# <<< ai-routes\n?/g, "").replace(/\n+$/, "");
+      const lines = [`provider add ai-routes --type completions --base-url ${JSON.stringify(base)} --api-key ${JSON.stringify(key)}`, ...models.map((m) => `model add ai-routes/${m} --name ${JSON.stringify(m)} --context-window ${context}`)];
+      return `${rest ? `${rest}\n\n` : ""}# >>> ai-routes\n${lines.join("\n")}\n# <<< ai-routes\n`;
+    },
+    next: "Start crush, press Ctrl+L and choose an ai-routes model.",
   },
   aider: {
     path: () => join(homedir(), ".aider.conf.yml"),

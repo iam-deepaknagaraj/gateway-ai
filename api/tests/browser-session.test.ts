@@ -13,6 +13,7 @@ const typed = { "sec-fetch-site": "none", "sec-fetch-mode": "navigate" };
 beforeAll(async () => {
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   const r = await app.request("/api/auth/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "admin", password: "correct horse" }) });
   token = (await r.json()).token;
   const me = await get("/api/auth/me", { authorization: `Bearer ${token}` });

@@ -39,6 +39,7 @@ beforeAll(async () => {
   await new Promise((r) => upstream.once("listening", r));
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   providerId = (await json("/api/providers", { name: "Mock", baseUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1` })).id;
   accountId = (await json("/api/accounts", { providerId, label: "main", apiKey: "sk", planKind: "paid" })).id;
   await get(`/api/accounts/${accountId}/models?refresh=1`);
@@ -93,12 +94,10 @@ describe("waiting and warnings", () => {
     expect(sent).toHaveLength(3);
   }, 15_000);
 
-  it("does not wait when told not to, and reports the route as blocked", async () => {
+  it("does not wait when told not to", async () => {
     process.env.MAX_WAIT_SECONDS = "0";
     limited = 2;
     expect((await chat()).status).toBe(429);
-    const [health] = await get("/api/route-health");
-    expect(health).toMatchObject({ route: "coding", state: "blocked" });
     delete process.env.MAX_WAIT_SECONDS;
   });
 

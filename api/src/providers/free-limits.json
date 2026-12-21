@@ -65,7 +65,8 @@
       "source": "https://docs.cohere.com/docs/rate-limits",
       "checked": "2026-12-16",
       "account": {
-        "rpm": 20
+        "rpm": 20,
+        "rpmo": 1000
       }
     },
     {

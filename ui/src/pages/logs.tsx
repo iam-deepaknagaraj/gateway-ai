@@ -1,16 +1,15 @@
-import { SectionTabs } from "@/components/section-tabs"
-import { Stagger } from "@/components/motion"
 import { useEffect, useState } from "react"
 import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, CornerDownRight, Search } from "lucide-react"
 import { fmtNum } from "@/lib/api"
 import type { LogRow } from "@/lib/api-types"
 import { useAccounts, useLogs, useProviders } from "@/lib/queries"
+import { Pager, usePaged } from "@/components/pager"
 import { LogDetail } from "@/components/log-detail"
-import { EmptyState, PageHeader } from "@/components/common"
+import { EmptyState, SubHeader } from "@/components/common"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -49,13 +48,11 @@ function errorText(raw: string) {
 
 function Stat({ label, value, hint, tone }: { label: string; value: string; hint: string; tone?: "bad" }) {
   return (
-    <Card>
-      <CardContent>
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className={cn("mt-1 text-2xl font-semibold tabular-nums", tone === "bad" && "text-destructive")}>{value}</div>
-        <div className="text-xs text-muted-foreground">{hint}</div>
-      </CardContent>
-    </Card>
+    <div className="p-4">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className={cn("mt-1 text-2xl font-semibold tabular-nums", tone === "bad" && "text-destructive")}>{value}</div>
+      <div className="text-xs text-muted-foreground">{hint}</div>
+    </div>
   )
 }
 
@@ -67,16 +64,25 @@ function Summary({ rows }: { rows: LogRow[] }) {
   const rate = rows.length ? Math.round((good.length / rows.length) * 100) : 0
   const fallbacks = good.filter((l) => l.fallbackCount > 0).length
   return (
-    <Stagger each className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div className="mb-4 grid grid-cols-2 divide-x divide-y border bg-card lg:grid-cols-4 lg:divide-y-0">
       <Stat label="Success rate" value={rows.length ? `${rate}%` : "-"} hint={`${fmtNum(rows.length - good.length)} failed of ${fmtNum(rows.length)}`} tone={rows.length && rate < 80 ? "bad" : undefined} />
       <Stat label="Typical response time" value={times.length ? duration(times[Math.floor(times.length / 2)]) : "-"} hint={times.length ? `slowest ${duration(times[times.length - 1])}` : "no successful requests"} />
       <Stat label="Tokens" value={compact(tokensIn + tokensOut)} hint={`${compact(tokensIn)} in, ${compact(tokensOut)} out`} />
       <Stat label="Saved by fallback" value={fmtNum(fallbacks)} hint="answered by a later model" />
-    </Stagger>
+    </div>
   )
 }
 
-export function LogsPage() {
+/** "0.8 s first · 42 tok/s": time to the first words (streamed answers) and the speed after that. */
+function speedNote(l: LogRow): string | null {
+  const parts: string[] = []
+  if (l.ttftMs != null && l.ttftMs > 0) parts.push(`${duration(l.ttftMs)} first`)
+  const span = l.ttftMs != null && l.latencyMs > l.ttftMs ? l.latencyMs - l.ttftMs : l.latencyMs
+  if (l.tokensOut && l.tokensOut > 1 && span > 200) parts.push(`${Math.round((l.tokensOut / span) * 1000)} tok/s`)
+  return parts.length ? parts.join(" · ") : null
+}
+
+export function RequestsView() {
   const [outcome, setOutcome] = useState("all")
   const [modelInput, setModelInput] = useState("")
   const [model, setModel] = useState("")
@@ -98,8 +104,9 @@ export function LogsPage() {
   const sorted = rows.map((r) => r.latencyMs).sort((a, b) => a - b)
   const scale = Math.max(sorted[Math.floor(sorted.length * 0.95)] ?? 0, 1)
 
+  const paged = usePaged(rows, `${outcome}:${model}`)
   const days: { label: string; items: LogRow[] }[] = []
-  for (const r of rows) {
+  for (const r of paged.rows) {
     const label = dayLabel(r.ts)
     if (days.at(-1)?.label === label) days.at(-1)!.items.push(r)
     else days.push({ label, items: [r] })
@@ -117,14 +124,13 @@ export function LogsPage() {
 
   return (
     <>
-      <SectionTabs section="activity" />
-      <PageHeader title="Requests" description="Every upstream attempt, including failed ones that triggered a fallback.">
-        <div className="flex items-center gap-2 rounded-lg border px-3 py-1.5">
+      <SubHeader description="Every upstream attempt, including failed ones that triggered a fallback.">
+        <div className="flex items-center gap-2 border px-3 py-1.5">
           <span className={cn("size-2 rounded-full", live ? "animate-pulse bg-emerald-500" : "bg-muted-foreground/40")} aria-hidden />
           <Label htmlFor="live">Live</Label>
           <Switch id="live" checked={live} onCheckedChange={setLive} />
         </div>
-      </PageHeader>
+      </SubHeader>
 
       <Summary rows={everything.data ?? []} />
 
@@ -140,7 +146,7 @@ export function LogsPage() {
         </Tabs>
         <div className="relative min-w-48 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Filter by model" className="pl-9" value={modelInput} onChange={(e) => setModelInput(e.target.value)} placeholder="Filter by model or route, e.g. coding" />
+          <Input aria-label="Filter by model" className="pl-9" value={modelInput} onChange={(e) => setModelInput(e.target.value)} placeholder="Filter by model, e.g. auto" />
         </div>
         <span className="text-xs text-muted-foreground">Latest {fmtNum(rows.length)} requests</span>
       </div>
@@ -198,6 +204,7 @@ export function LogsPage() {
                           </span>
                           <span className="w-20 shrink-0 sm:w-28">
                             <span className="block text-right text-sm tabular-nums">{duration(l.latencyMs)}</span>
+                            {good && speedNote(l) && <span className="hidden text-right text-[11px] text-muted-foreground tabular-nums sm:block">{speedNote(l)}</span>}
                             <span className="mt-1 block h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
                               <span className={cn("block h-full rounded-full", !good ? "bg-destructive" : l.latencyMs > 15_000 ? "bg-amber-500" : "bg-emerald-500")} style={{ width: `${Math.min(100, Math.max(3, (l.latencyMs / scale) * 100))}%` }} />
                             </span>
@@ -213,6 +220,8 @@ export function LogsPage() {
           ))}
         </div>
       )}
+
+      <Pager {...paged.pager} />
 
       <LogDetail
         log={open}

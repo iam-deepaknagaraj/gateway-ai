@@ -1,0 +1,1 @@
+ALTER TABLE "gateway_keys" ADD COLUMN "default_model" text;

@@ -56,7 +56,7 @@ export function Composer({ disabled, busy, onSend, onStop, placeholder }: { disa
 
   return (
     <div
-      className={cn("rounded-3xl border bg-muted/30 p-2 shadow-sm transition-colors focus-within:border-ring/60", drag && "border-primary bg-primary/5")}
+      className={cn("border bg-muted/30 p-2 transition-colors focus-within:border-ring/60", drag && "border-primary bg-primary/5")}
       onDragOver={(e) => {
         e.preventDefault()
         setDrag(true)

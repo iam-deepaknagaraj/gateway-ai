@@ -77,7 +77,7 @@
     --chart-3: oklch(0.66 0.13 225);
     --chart-4: oklch(0.72 0.15 160);
     --chart-5: oklch(0.76 0.15 75);
-    --radius: 0.75rem;
+    --radius: 0rem; /* square corners everywhere */
     --sidebar: oklch(1 0 0 / 82%);
     --sidebar-foreground: oklch(0.21 0.028 280);
     --sidebar-primary: oklch(0.53 0.255 292);
@@ -257,3 +257,12 @@
 .dark .hljs-meta { color: #79c0ff; }
 .dark .hljs-deletion { color: #ffdcd7; background: #67060c; }
 .dark .hljs-addition { color: #aff5b4; background: #033a16; }
+
+
+/* Square, flat look: pills, dots and avatars follow the same rule as cards and buttons. */
+@layer base {
+  .rounded-full,
+  [class*="rounded-full"] {
+    border-radius: 0 !important;
+  }
+}

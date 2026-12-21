@@ -69,27 +69,30 @@ const KEEP_MS = 30 * 60_000;
 const MAX_MEMOS = 500;
 
 /* Which model (as "accountId:model") answered each conversation last, per route: it goes first next time, on any strategy. */
-const pins = new Map<string, { on: string; at: number }>();
+const pins = new Map<string, { on: string; at: number; keep: number }>();
 const MAX_PINS = 5000;
 const pinKey = (id: string, route: string) => `${id}|${route.toLowerCase()}`;
 
 export function pinned(id: string, route: string) {
   const p = pins.get(pinKey(id, route));
-  return p && Date.now() - p.at < KEEP_MS ? p.on : undefined;
+  return p && Date.now() - p.at < p.keep ? p.on : undefined;
 }
 
-export function pin(id: string, route: string, on: string) {
+/** `cached` conversations stay longer: their model holds a prompt cache worth coming back to. */
+export function pin(id: string, route: string, on: string, cached = false) {
   const key = pinKey(id, route);
   pins.delete(key);
-  pins.set(key, { on, at: Date.now() });
+  pins.set(key, { on, at: Date.now(), keep: cached ? 2 * KEEP_MS : KEEP_MS });
   if (pins.size > MAX_PINS) pins.delete(pins.keys().next().value!);
 }
 
 /** Only a conversation that already has a reply in it has something to stay with; one-off requests are spread as usual. */
 export const isFollowUp = (body: Record<string, unknown>) => Array.isArray(body.messages) && (body.messages as Msg[]).some((m) => m.role === "assistant");
 
-/** The same conversation again: same key and same opening message. */
-export function conversationId(keyId: number | null, body: Record<string, unknown>) {
+/** The same conversation again: same key and same opening message, or the same `x-session-id` when the client sends one. */
+export function conversationId(keyId: number | null, body: Record<string, unknown>, sessionId?: string | null) {
+  const given = sessionId?.trim();
+  if (given) return createHash("sha256").update(`${keyId}\nsession:${given.slice(0, 200)}`).digest("hex");
   const first = Array.isArray(body.messages) ? (body.messages as Msg[]).find((m) => m.role === "user") : undefined;
   return createHash("sha256").update(`${keyId}\n${textOf(first?.content).slice(0, 4000)}`).digest("hex");
 }

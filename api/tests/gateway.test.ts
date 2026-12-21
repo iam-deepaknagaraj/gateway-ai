@@ -44,6 +44,7 @@ beforeAll(async () => {
   const { migrateDb } = await import("../src/db/migrate.js");
   await migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
 
   const p = await (await app.request("/api/providers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Mock", baseUrl: `http://127.0.0.1:${port}/v1` }) })).json();
   await app.request("/api/accounts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ providerId: p.id, label: "a", apiKey: "sk-secret" }) });

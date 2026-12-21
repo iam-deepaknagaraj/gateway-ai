@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -17,12 +18,24 @@ const HELP = `Gateway: your API keys, subscriptions and free tiers behind one Op
 Usage
   gateway-ai                 start the server and open it in your browser
   gateway-ai stop            stop a running server
+  gateway-ai tray            (Windows) an icon by the clock to open, start and stop Gateway
   gateway-ai reset           delete all saved data and start again from scratch (asks first)
+  gateway-ai setup <agent>   point a coding agent at the gateway (claude-code, opencode, codex, aider, ...)
+  gateway-ai setup --list    the agents it knows
+  gateway-ai keys list       your provider keys on the running server
+  gateway-ai keys add <name> add a provider key (groq, gemini, openrouter, ...) and test it
 
 Options
   -p, --port <number>        port to listen on (default 3000)
       --no-open              don't open the browser
   -y, --yes                  with reset: don't ask for confirmation
+      --key <ar-...>         with setup: your gateway key (or set GATEWAY_API_KEY)
+      --model <name>         with setup: the model to use (default auto)
+      --url <address>        with setup and keys: the gateway address (default http://localhost:3000)
+      --dry-run              with setup: show what would change and change nothing
+      --list                 with setup: list the agents
+      --label <name>         with keys add: a name for the key (default cli)
+      --param <key=value>    with keys add: an extra value a provider needs, such as an account id
   -v, --version              print the version
   -h, --help                 show this help
 
@@ -40,7 +53,7 @@ let args;
 try {
   args = parseArgs({
     allowPositionals: true,
-    options: { port: { type: "string", short: "p" }, "no-open": { type: "boolean" }, yes: { type: "boolean", short: "y" }, version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" } },
+    options: { port: { type: "string", short: "p" }, "no-open": { type: "boolean" }, yes: { type: "boolean", short: "y" }, key: { type: "string" }, model: { type: "string" }, url: { type: "string" }, "dry-run": { type: "boolean" }, list: { type: "boolean" }, label: { type: "string" }, param: { type: "string", multiple: true }, version: { type: "boolean", short: "v" }, help: { type: "boolean", short: "h" } },
   });
 } catch (e) {
   fail(`${e.message}\n\n${HELP}`);
@@ -57,7 +70,49 @@ if (values.version) {
   console.log(version());
   process.exit(0);
 }
-if (!["start", "stop", "reset"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
+if (!["start", "stop", "reset", "setup", "keys", "tray"].includes(command)) fail(`Unknown command: ${command}\n\n${HELP}`);
+
+if (command === "tray") {
+  if (process.platform !== "win32") fail("The tray icon is for Windows. Elsewhere, open the dashboard in Chrome or Edge and choose Install.");
+  const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+  const source = existsSync(here("../start.mjs")); // a source folder keeps its data in api/data, the package in ~/.gateway-ai
+  const data = source ? here("../api/data") : join(resolve(process.env.GATEWAY_HOME ?? join(homedir(), ".gateway-ai")), "data");
+  mkdirSync(data, { recursive: true });
+  const tray = ["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-WindowStyle", "Hidden", "-File", here("./tray.ps1"), "-Node", process.execPath, "-Script", source ? here("../start.mjs") : here("./gateway-ai.mjs"), "-Data", data, "-Port", String(values.port ?? process.env.PORT ?? 3000)];
+  spawn("powershell.exe", tray, { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  console.log("Gateway is now in the notification area, by the clock.");
+  process.exit(0);
+}
+
+if (command === "keys") {
+  const { runKeys } = await import("./keys.mjs");
+  try {
+    await runKeys({ action: positionals[1], preset: positionals[2], origin: (values.url ?? `http://localhost:${values.port ?? process.env.PORT ?? 3000}`).replace(/\/+$/, ""), label: values.label, params: values.param });
+  } catch (e) {
+    fail(e.message);
+  }
+  process.exit(0);
+}
+
+if (command === "setup") {
+  const { apply, plan, tools } = await import("./setup.mjs");
+  if (values.list || !positionals[1]) {
+    for (const t of tools()) console.log(`  ${t.id.padEnd(12)} ${t.name}${t.how === "manual" ? "  (shows the values to paste)" : ""}`);
+    process.exit(0);
+  }
+  const key = values.key ?? process.env.GATEWAY_API_KEY ?? "";
+  if (!key.startsWith("ar-")) fail("Give your gateway key with --key ar-... (create one on the Keys page of Gateway), or set GATEWAY_API_KEY.");
+  try {
+    const p = plan(positionals[1], { origin: values.url ?? `http://localhost:${values.port ?? process.env.PORT ?? 3000}`, key, model: values.model ?? "auto" });
+    console.log(`${p.tool.name}\n  ${p.values.join("\n  ")}`);
+    for (const n of p.notes) console.log(`\n${n}`);
+    for (const d of apply(p, { dryRun: Boolean(values["dry-run"]) })) console.log(`\n${d.written ? "Wrote" : "Would write"} ${d.file}${d.backup ? (d.written ? `\n  (your old file is kept as ${d.backup})` : "\n  (the old file would be copied first)") : ""}`);
+    if (values["dry-run"]) console.log("\nDry run: nothing was changed.");
+  } catch (e) {
+    fail(e.message);
+  }
+  process.exit(0);
+}
 
 const home = resolve(process.env.GATEWAY_HOME ?? join(homedir(), ".gateway-ai"));
 mkdirSync(join(home, "data"), { recursive: true });

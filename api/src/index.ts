@@ -1,16 +1,23 @@
+import { seedCatalog } from "./gateway/catalog-seed.js";
+import { sendNewAlerts } from "./gateway/alerts.js";
+import { startCatalogJob } from "./gateway/catalog-sync.js";
+import { pruneQuotaLedger } from "./gateway/quota-store.js";
+import { startEngineJobs } from "./gateway/engine/background.js";
 import "./env.js"; // must be first
 import { existsSync, rmSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { closeDb } from "./db/client.js";
-import { fixKeylessProviders, pruneLogs, restoreNonChatModels } from "./db/maintenance.js";
+import { fixKeylessProviders, removeKeylessProviders, addKeylessProviders, pruneLogs, restoreNonChatModels, unsyncedKeylessAccounts } from "./db/maintenance.js";
 import { migrateDb } from "./db/migrate.js";
 import { writeDailyBackup } from "./lib/backup.js";
 import { syncAllAutoAccounts } from "./gateway/model-sync.js";
 import { checkAllAccounts } from "./gateway/model-check.js";
-import { autoRoutesTick } from "./gateway/auto-routes.js";
+import { autoRoutesTick, kickAutoRoutes } from "./gateway/auto-routes.js";
+import { syncAccountModels } from "./gateway/model-sync.js";
 import { loadCatalog } from "./providers/free-limits.js";
 import { checkAgents } from "./gateway/agent-check.js";
 import { app } from "./app.js";
+import { loadGlobalProxy } from "./lib/egress.js";
 import { adminTokenProblem, isLoopback } from "./lib/admin-auth.js";
 import { findUiDist, mountUi } from "./ui.js";
 import { findUiSource, serveWithLiveUi } from "./dev-ui.js";
@@ -37,7 +44,20 @@ if (weakToken) {
 await migrateDb();
 await loadCatalog().catch(() => undefined);
 await fixKeylessProviders();
+const removed = await removeKeylessProviders();
+if (removed) console.log(`removed ${removed} provider(s) with no key`);
+const added = await addKeylessProviders();
+if (added.length) console.log(`added ${added.length} providers that need no key`);
+// fetch the models of every key-less provider that has none yet (the new ones, and any that was down when added), then test them in the background
+void (async () => {
+  const todo = [...new Set([...added, ...(await unsyncedKeylessAccounts())])];
+  for (const id of todo) await syncAccountModels(id).catch(() => undefined);
+  if (todo.length) kickAutoRoutes(todo[todo.length - 1]!);
+})();
 await restoreNonChatModels();
+await loadGlobalProxy().catch(() => null);
+await seedCatalog().catch((e) => console.error("catalog seed failed", e));
+startCatalogJob();
 
 // `--ui` (npm run dev) compiles the interface live on this same port. Only on this computer: it serves source files.
 const liveUi = process.argv.includes("--ui") && isLoopback(host) ? findUiSource() : null;
@@ -48,6 +68,7 @@ const server = liveUi ? await serveWithLiveUi(app.fetch, liveUi, port, host) : s
 
 const prune = async () => {
   try {
+    await pruneQuotaLedger().catch(() => 0);
     const n = await pruneLogs(retentionDays);
     if (n) console.log(`Pruned ${n} usage log(s) older than ${retentionDays} days`);
   } catch (e) {
@@ -81,6 +102,10 @@ if (checkMinutes > 0) {
   const checkTimer = setInterval(() => void checkAllAccounts({ apply: true, onlyAuto: true }).catch(() => {}), checkMinutes * 60_000);
   checkTimer.unref();
 }
+
+// Adaptive engine upkeep: degraded-mode health reading and the early-recovery probe for resting keys.
+startEngineJobs();
+setInterval(() => void sendNewAlerts().catch((e) => console.warn("alert webhook failed:", e instanceof Error ? e.message : e)), 5 * 60_000).unref();
 
 // "Automatic routes": notice new or failing models and rebuild the routes it owns. Does nothing unless switched on.
 const autoMinutes = Number(process.env.AUTO_ROUTES_MINUTES ?? 1);

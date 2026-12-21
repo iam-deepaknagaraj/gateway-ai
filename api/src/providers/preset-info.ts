@@ -167,6 +167,33 @@ export const PRESET_INFO: Record<string, PresetInfo> = {
   "verda": { description: "Verda, formerly DataCrunch, is a European GPU cloud that also serves open models through an API.", website: "https://verda.com/", keyUrl: "https://console.verda.com/" },
   "morpheus": { description: "Morpheus's gateway to a decentralized network of open models.", website: "https://mor.org/", keyUrl: "https://mor.org/" },
   "asi1": { description: "The ASI:One models from the Artificial Superintelligence Alliance, through an OpenAI-compatible API.", website: "https://asi1.ai/", keyUrl: "https://asi1.ai/" },
+  "freeinference": { description: "Free hosted chat models behind an OpenAI-compatible API.", website: "https://freeinference.org/", keyUrl: "https://freeinference.org/" },
+  "freemodel": { description: "A gateway that serves several chat models, some of them free.", website: "https://freemodel.in/", keyUrl: "https://freemodel.in/" },
+  "inferbase": { description: "Managed inference gateway; the free plan shares monthly and daily allowances.", website: "https://inferbase.ai/", keyUrl: "https://inferbase.ai/" },
+  "iteracompute": { description: "OpenAI-compatible gateway with a free monthly token allowance.", website: "https://iteracompute.com/", keyUrl: "https://iteracompute.com/" },
+  "kiosapi": { description: "Indonesian gateway to hosted models, with a few free routes.", website: "https://kiosapi.id/", keyUrl: "https://kiosapi.id/" },
+  "llmtr": { description: "Gateway with a few zero-priced models that renew daily.", website: "https://llmtr.com/", keyUrl: "https://llmtr.com/" },
+  "lucidity": { description: "Composite gateway; model names ending in :free are free.", website: "https://lucidity.sh/", keyUrl: "https://lucidity.sh/" },
+  "meldport": { description: "Gateway with free (:free) chat routes.", website: "https://meldport.com/", keyUrl: "https://meldport.com/" },
+  "novai": { description: "Gateway with a daily free allowance on selected GLM models.", website: "https://aiapi-pro.com/", keyUrl: "https://aiapi-pro.com/" },
+  "plugsky": { description: "Gateway with permanent free chat aliases.", website: "https://plugsky.com/", keyUrl: "https://plugsky.com/" },
+  "router9": { description: "Router over many models; the free plan shares monthly credits.", website: "https://router9.com/", keyUrl: "https://router9.com/" },
+  "typhoon": { description: "Thai-focused models with an ongoing free, rate-limited API.", website: "https://opentyphoon.ai/", keyUrl: "https://opentyphoon.ai/" },
+  "cheapllm": { description: "Host for a single model with a small free tier.", website: "https://cheapllm.shop/", keyUrl: "https://cheapllm.shop/" },
+  "gizmo": { description: "Gateway with recurring-free :free routes.", website: "https://gizmoplatforms.com/", keyUrl: "https://gizmoplatforms.com/" },
+  "nabh": { description: "Gateway with a free plan; /models also lists paid models.", website: "https://nabh.cloud/", keyUrl: "https://nabh.cloud/" },
+  "septor": { description: "Gateway whose zero-price models share a daily quota.", website: "https://septorlabs.com/", keyUrl: "https://septorlabs.com/" },
+  "simplellm": { description: "European host with free-... model routes.", website: "https://simplellm.eu/", keyUrl: "https://simplellm.eu/" },
+  "zro": { description: "MoonMath.ai's host with free DeepSeek usage that resets daily.", website: "https://zro.moonmath.ai/", keyUrl: "https://zro.moonmath.ai/" },
+  "dreamprompting": { description: "Gateway with some free routes.", website: "https://dreamprompting.com/", keyUrl: "https://dreamprompting.com/" },
+  "tokenreply": { description: "Relay with a mix of free, trial and paid models.", website: "https://tokenreply.com/", keyUrl: "https://tokenreply.com/" },
+  "clod": { description: "Gateway with a large roster of hosted models.", website: "https://clod.io/", keyUrl: "https://clod.io/" },
+  "kado": { description: "Gateway to hosted models.", website: "https://kado.so/", keyUrl: "https://kado.so/" },
+  "meganova": { description: "Gateway with a large roster of hosted models.", website: "https://meganova.ai/", keyUrl: "https://meganova.ai/" },
+  "munito": { description: "Inference host for open models.", website: "https://munito.ai/", keyUrl: "https://munito.ai/" },
+  "ainative": { description: "Gateway to hosted models.", website: "https://ainative.studio/", keyUrl: "https://ainative.studio/" },
+  "bai": { description: "OpenAI-compatible gateway.", website: "https://b.ai/", keyUrl: "https://b.ai/" },
+  "pollinations-key": { description: "Pollinations' keyed API with a large model roster.", website: "https://gen.pollinations.ai/", keyUrl: "https://gen.pollinations.ai/" },
 };
 
 /* ───────── catalog metadata: popularity, recency and what each provider offers ───────── */
@@ -188,6 +215,7 @@ const IMAGE = new Set(list(`poe cometapi ai302 doubao openai gemini xai together
 const VIDEO = new Set(list(`poe cometapi ai302 doubao openai gemini minimax zhipu qwen novita atlascloud aimlapi electronhub siliconflow together pollinations huggingface giteeai moark zenmux vercel openrouter venice chutes aihubmix`));
 
 const ADDED: Record<string, string> = {};
+for (const id of list("freeinference freemodel inferbase iteracompute kiosapi llmtr lucidity meldport novai plugsky router9 typhoon cheapllm gizmo nabh septor simplellm zro dreamprompting tokenreply clod kado meganova munito ainative bai pollinations-key")) ADDED[id] = "2026-12-18";
 for (const id of list("ollama lmstudio llamacpp vllm localai jan")) ADDED[id] = "2026-12-16";
 for (const id of list("llmgateway navy llmapi nanogpt neuralwatt vultr sealion qianfan infini siray agentrouter bytez ai21")) ADDED[id] = "2026-12-16";
 for (const id of list("poe cline cometapi ai302 upstage writer krutrim doubao stepfun xiaomi baichuan berget synthetic")) ADDED[id] = "2026-12-16";

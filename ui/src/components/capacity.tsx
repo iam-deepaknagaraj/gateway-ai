@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router"
 import { fmtNum, fmtTime, fmtUsd } from "@/lib/api"
 import { ProviderLogo } from "@/components/provider-logo"
 import { Badge } from "@/components/ui/badge"
@@ -106,9 +105,7 @@ export function Capacity({ accounts, perRequest }: { accounts: CapacityAccount[]
               <div className="flex items-center gap-2">
                 <ProviderLogo name={a.provider} className="size-8" />
                 <div className="min-w-0 flex-1">
-                  <Link to="/accounts/$id" params={{ id: String(a.id) }} className="block truncate py-0.5 text-sm font-medium hover:underline">
-                    {a.label}
-                  </Link>
+                  <span className="block truncate py-0.5 text-sm font-medium">{a.label}</span>
                   <div className="text-xs text-muted-foreground tabular-nums">
                     {compact(a.tokens24h)} tokens, {fmtNum(a.requests24h)} requests in 24 h
                   </div>

@@ -28,6 +28,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/v1`;
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   providerId = (await (await send("POST", "/api/providers", { name: "P", baseUrl: base })).json()).id;
   accountId = (await (await send("POST", "/api/accounts", { providerId, label: "acc", apiKey: "k", rpm: 10 })).json()).id;
 });

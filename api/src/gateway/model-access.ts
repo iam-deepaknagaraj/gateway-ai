@@ -4,8 +4,9 @@ import { accountModels } from "../db/schema.js";
 import { decrypt } from "../lib/crypto.js";
 import { getAdapter } from "../providers/registry.js";
 import { accessAllows, isFreeModel, type ModelInfo } from "../providers/types.js";
+import { withAccountProxy } from "../lib/egress.js";
 
-type Acc = { id: number; modelAccess: string; planKind: string; encryptedCredential: string; authMethod?: string | null };
+type Acc = { id: number; modelAccess: string; planKind: string; encryptedCredential: string; authMethod?: string | null; proxyEncrypted?: string | null };
 type Prov = { type: string; baseUrl: string };
 
 const TTL = 5 * 60_000;
@@ -15,7 +16,7 @@ export const clearModelInfoCache = () => cache.clear();
 async function infosFor(acc: Acc, prov: Prov) {
   const hit = cache.get(acc.id);
   if (hit && Date.now() - hit.at < TTL) return hit.infos;
-  const list = await getAdapter(prov.type).listModelInfo(prov.baseUrl, decrypt(acc.encryptedCredential), acc.authMethod);
+  const list = await withAccountProxy(acc, () => getAdapter(prov.type).listModelInfo(prov.baseUrl, decrypt(acc.encryptedCredential), acc.authMethod));
   const infos = new Map(list.map((m) => [m.id, m]));
   cache.set(acc.id, { at: Date.now(), infos });
   return infos;

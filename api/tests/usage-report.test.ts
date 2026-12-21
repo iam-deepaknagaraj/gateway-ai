@@ -8,6 +8,7 @@ let app: typeof import("../src/app.js").app;
 beforeAll(async () => {
   await (await import("../src/db/migrate.js")).migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   const { db } = await import("../src/db/client.js");
   const { usageLogs } = await import("../src/db/schema.js");
   const old = new Date(Date.now() - 40 * 86_400_000);

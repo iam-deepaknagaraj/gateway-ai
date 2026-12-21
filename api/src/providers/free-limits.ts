@@ -9,7 +9,7 @@ import builtIn from "./free-limits.json" with { type: "json" };
  * Only what a provider states is listed; everything else is learned from its answers instead. The built-in copy ships
  * with the app. "Update the catalog" can replace it with a newer one from the project's repository, and only on request.
  */
-const limits = z.object({ rpm: z.number().optional(), rpd: z.number().optional(), tpm: z.number().optional(), tpd: z.number().optional() });
+const limits = z.object({ rpm: z.number().optional(), rpd: z.number().optional(), tpm: z.number().optional(), tpd: z.number().optional(), rpmo: z.number().optional(), tpmo: z.number().optional() });
 export const catalogSchema = z.object({
   version: z.number().int(),
   updated: z.string(),
@@ -25,7 +25,7 @@ export const catalogSchema = z.object({
   ),
 });
 export type Catalog = z.infer<typeof catalogSchema>;
-export type ModelLimits = { rpm?: number; rpd?: number; tpm?: number; tpd?: number; source: string; checked: string; scope: "model" | "account" };
+export type ModelLimits = { rpm?: number; rpd?: number; tpm?: number; tpd?: number; rpmo?: number; tpmo?: number; source: string; checked: string; scope: "model" | "account" };
 
 const KEY = "free-limits";
 let active: Catalog = catalogSchema.parse(builtIn);
@@ -72,7 +72,7 @@ export function modelLimits(baseUrl: string, model: string): ModelLimits | null 
   const hit = compiled.find((c) => c.re.test(baseUrl));
   if (!hit) return null;
   const row = hit.p.models?.find((m) => m.model.toLowerCase() === model.toLowerCase());
-  if (row) return { rpm: row.rpm, rpd: row.rpd, tpm: row.tpm, tpd: row.tpd, source: hit.p.source, checked: hit.p.checked, scope: "model" };
+  if (row) return { rpm: row.rpm, rpd: row.rpd, tpm: row.tpm, tpd: row.tpd, rpmo: row.rpmo, tpmo: row.tpmo, source: hit.p.source, checked: hit.p.checked, scope: "model" };
   if (hit.p.account) return { ...hit.p.account, source: hit.p.source, checked: hit.p.checked, scope: "account" };
   return null;
 }

@@ -15,15 +15,7 @@ export const LANGUAGES = [
 ] as const
 
 const KEY = "ai-routes-lang"
-const saved = () => {
-  try {
-    return localStorage.getItem(KEY)
-  } catch {
-    return null
-  }
-}
-
-export const language = LANGUAGES.find((l) => l.code === saved())?.code ?? "en"
+export const language = "en" as (typeof LANGUAGES)[number]["code"]
 const column = LANGUAGES.findIndex((l) => l.code === language) - 1
 
 /** The page starts again, so every text is redrawn in the new language. */

@@ -3,17 +3,17 @@ import { useQuery } from "@tanstack/react-query"
 import { api, fmtTime } from "@/lib/api"
 import type { AuditRow } from "@/lib/api-types"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Pager, usePageSize } from "@/components/pager"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
-const PAGE = 15
 const ok = (s: number) => s >= 200 && s < 300
 
 /** Every change made through the admin API: who, what, when, from where, and whether it worked. Request contents are never kept. */
 export function AuditCard() {
   const [page, setPage] = useState(0)
-  const q = useQuery({ queryKey: ["audit", page], queryFn: () => api<{ rows: AuditRow[]; total: number }>(`/api/audit?limit=${PAGE}&offset=${page * PAGE}`), placeholderData: (p) => p })
+  const [size] = usePageSize()
+  const q = useQuery({ queryKey: ["audit", page, size], queryFn: () => api<{ rows: AuditRow[]; total: number }>(`/api/audit?limit=${size}&offset=${page * size}`), placeholderData: (p) => p })
   const total = q.data?.total ?? 0
   return (
     <Card>
@@ -55,21 +55,7 @@ export function AuditCard() {
             )}
           </TableBody>
         </Table>
-        {total > PAGE && (
-          <div className="flex items-center justify-between px-3 pt-3 text-xs text-muted-foreground">
-            <span>
-              {page * PAGE + 1}-{Math.min(total, (page + 1) * PAGE)} of {total}
-            </span>
-            <span className="flex gap-2">
-              <Button size="xs" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>
-                Newer
-              </Button>
-              <Button size="xs" variant="outline" disabled={(page + 1) * PAGE >= total} onClick={() => setPage(page + 1)}>
-                Older
-              </Button>
-            </span>
-          </div>
-        )}
+        <Pager page={page} total={total} onPage={setPage} />
       </CardContent>
     </Card>
   )

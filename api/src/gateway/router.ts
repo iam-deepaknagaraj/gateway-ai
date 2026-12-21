@@ -6,6 +6,9 @@ import { accountModels, accounts, providers, routeTargets, routes, usageLogs } f
 import { disabledModels, modelAllowed } from "./model-access.js";
 import { headroomOf, orderCandidates, type Strategy } from "./strategies.js";
 import { isVisionModel, monthSpend } from "./limits.js";
+import { banditActive, planWithBandit, strategyFor } from "./engine/index.js";
+import { resolveRoutingChain, type Chain } from "./engine/chain.js";
+import { summarizeExhaustion } from "./engine/loop.js";
 
 type Account = typeof accounts.$inferSelect;
 type Provider = typeof providers.$inferSelect;
@@ -147,7 +150,7 @@ async function roomyModels(accs: (typeof accounts.$inferSelect)[], provById: Map
     .map(({ r, providerId }, i) => ({ providerId, upstreamModel: r.model, accountId: r.accountId, position: BORROWED + i }));
 }
 
-export async function resolve(model: string, opts: { vision?: boolean; tokens?: number; prefer?: string; tools?: boolean; peek?: boolean } = {}): Promise<Resolved> {
+export async function resolve(model: string, opts: { vision?: boolean; tokens?: number; prefer?: string; tools?: boolean; peek?: boolean; task?: string; decision?: "smartest" | "fastest" | "balanced" | "reliable" } = {}): Promise<Resolved> {
   const [provs, accs, routeRows] = await Promise.all([
     db.select().from(providers).where(eq(providers.enabled, true)),
     db.select().from(accounts).where(eq(accounts.enabled, true)),
@@ -158,6 +161,8 @@ export async function resolve(model: string, opts: { vision?: boolean; tokens?: 
   let strategy: Strategy = "priority";
   let targets: { providerId: number; upstreamModel: string; accountId: number | null; position: number }[];
   let rrKey = `direct:${model.toLowerCase()}`;
+  const bandit = await banditActive(); // the engine chosen in Settings; "classic" (the default) never reaches the new code below
+  let chain: Chain | null = null;
 
   const route = routeRows.find((r) => r.alias.toLowerCase() === model.toLowerCase());
   if (route) {
@@ -165,6 +170,16 @@ export async function resolve(model: string, opts: { vision?: boolean; tokens?: 
     rrKey = `route:${route.id}`;
     targets = await db.select().from(routeTargets).where(eq(routeTargets.routeId, route.id)).orderBy(routeTargets.position);
     if (!targets.length) return { ok: false, status: 503, message: `Route "${route.alias}" has no targets` };
+  } else if (bandit && (chain = await resolveRoutingChain(model))) {
+    strategy = chain.strategy as unknown as Strategy; // shown in the plan; the bandit engine reads chain.strategy itself
+    rrKey = `chain:${chain.source}:${chain.name}`;
+    targets = chain.targets;
+    // `auto:smart` and friends with no profile or fallback chain set: use the ranked "auto" list, ordered by that strategy
+    if (!targets.length && chain.source === "fallback") {
+      const auto = routeRows.find((r) => r.alias.toLowerCase() === "auto");
+      if (auto) targets = await db.select().from(routeTargets).where(eq(routeTargets.routeId, auto.id)).orderBy(routeTargets.position);
+    }
+    if (!targets.length) return { ok: false, status: 503, message: chain.source === "group" ? `The group "${chain.name}" has no usable models` : `No models are set up for "${model}". Add some under Fallback chain or Profiles.` };
   } else {
     const slash = model.indexOf("/");
     if (slash < 1) return { ok: false, status: 400, message: 'model must be a route alias or "<provider>/<model>"' };
@@ -270,7 +285,12 @@ export async function resolve(model: string, opts: { vision?: boolean; tokens?: 
 
   const cursor = rrCounters.get(rrKey) ?? 0;
   if (!opts.peek) rrCounters.set(rrKey, cursor + 1);
-  let ordered = orderCandidates(fitting, strategy, cursor);
+  let ordered: Candidate[];
+  if (bandit) {
+    const plan = await planWithBandit(fitting, { strategy: chain ? chain.strategy : strategyFor(strategy), request: { tokens: opts.tokens ?? 0, tools: !!opts.tools, vision: opts.vision, task: opts.task, decision: opts.decision }, matchTier: chain?.matchTier, cursor, now });
+    if (!plan.ok) return { ok: false, status: 429, message: summarizeExhaustion(plan.diagnostics), retryInMs: plan.retryInMs };
+    ordered = plan.candidates;
+  } else ordered = orderCandidates(fitting, strategy, cursor);
   // An agent needs models that can call tools properly: ones that passed the test first, failed ones only if nothing else.
   if (opts.tools && route) {
     const rank = (c: Candidate) => (c.agent === "ok" ? 0 : 1);

@@ -1,8 +1,10 @@
+import { seedCatalog } from "./catalog-seed.js";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { accountModels, accounts, providers } from "../db/schema.js";
 import { decrypt } from "../lib/crypto.js";
 import { getAdapter } from "../providers/registry.js";
+import { withAccountProxy } from "../lib/egress.js";
 
 export interface SyncResult {
   added: number;
@@ -22,7 +24,7 @@ export async function syncAccountModels(accountId: number): Promise<SyncResult> 
   const [prov] = await db.select().from(providers).where(eq(providers.id, acc.providerId));
   if (!prov) throw new Error("provider not found");
 
-  const listed = await getAdapter(prov.type).listModelInfo(prov.baseUrl, decrypt(acc.encryptedCredential), acc.authMethod);
+  const listed = await withAccountProxy(acc, () => getAdapter(prov.type).listModelInfo(prov.baseUrl, decrypt(acc.encryptedCredential), acc.authMethod));
   const existing = await db.select().from(accountModels).where(eq(accountModels.accountId, accountId));
   // An empty list from a provider that had models is far more likely a hiccup than every model being retired at once.
   if (!listed.length && existing.some((r) => r.available)) throw new Error("The provider returned an empty model list, so the current models were kept");
@@ -72,4 +74,5 @@ export async function syncAllAutoAccounts(log = false) {
   } finally {
     running = false;
   }
+  await seedCatalog().catch(() => undefined); // new models get a catalog row (a derived one) as they appear
 }

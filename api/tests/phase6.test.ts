@@ -18,6 +18,7 @@ beforeAll(async () => {
   const { migrateDb } = await import("../src/db/migrate.js");
   await migrateDb();
   ({ app } = await import("../src/app.js"));
+  app = (await import("./support/routes-shim.js")).withRoutes(app);
   totp = await import("../src/lib/totp.js");
   ({ resetThrottle } = await import("../src/routes/auth.js"));
   admin = (await (await call("POST", "/api/auth/setup", { username: "boss", password: "correct horse" })).json()).token;

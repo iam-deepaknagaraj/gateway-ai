@@ -1,15 +1,17 @@
+import { Compare } from "@/components/compare"
+import { HashTabs } from "@/components/hash-tabs"
+import { PromptLibrary } from "@/components/prompts"
 import { motion } from "framer-motion"
 import { EASE } from "@/lib/motion"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { toast } from "sonner"
-import { History, MessageSquare, Plus, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react"
+import { History, Plus, SlidersHorizontal, Sparkles } from "lucide-react"
 import { API, authHeaders, errorMessage } from "@/lib/api"
 import { useModels } from "@/lib/queries"
 import { modelKinds } from "@/lib/model-kinds"
 import { extractSources, loadSessions, mergeSources, newSession, saveSessions, uid, type ChatMeta, type ChatMsg, type ChatSession, type ChatStep } from "@/lib/chat-store"
-import { CompareView } from "@/components/compare-view"
-import { HashTabs } from "@/components/hash-tabs"
+import { ChatHistory } from "@/components/chat/history"
 import { Composer } from "@/components/chat/composer"
 import { MessageView } from "@/components/chat/message"
 import { SavedPrompts } from "@/components/chat/saved-prompts"
@@ -24,24 +26,6 @@ import { cn } from "@/lib/utils"
 
 const SUGGESTIONS = ["Explain how a hash map works", "Write a Python function to merge two sorted lists", "Summarise the pros and cons of microservices", "Give me a 3-day itinerary for Tokyo"]
 
-function SessionList({ sessions, activeId, onPick, onDelete }: { sessions: ChatSession[]; activeId: string; onPick: (id: string) => void; onDelete: (id: string) => void }) {
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {sessions.map((s) => (
-        <li key={s.id} className={cn("group flex items-center rounded-lg", s.id === activeId && "bg-muted")}>
-          <Button variant="ghost" className="h-8 min-w-0 flex-1 justify-start gap-2 px-2 font-normal hover:bg-transparent" onClick={() => onPick(s.id)}>
-            <MessageSquare className="size-3.5 shrink-0 opacity-60" />
-            <span className="truncate">{s.title}</span>
-          </Button>
-          <Button variant="ghost" size="icon-xs" className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={`Delete ${s.title}`} onClick={() => onDelete(s.id)}>
-            <Trash2 />
-          </Button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
 function ChatView() {
   const models = useModels()
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
@@ -51,17 +35,16 @@ function ChatView() {
   const [activeId, setActiveId] = useState(() => sessions[0].id)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
-  const [history, setHistory] = useState(false)
+  const [panel, setPanel] = useState(true) // the settings column on wide screens
+  const [historyOpen, setHistoryOpen] = useState(false) // the history dialog on narrow screens
   const abort = useRef<AbortController | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
 
   const active = sessions.find((s) => s.id === activeId) ?? sessions[0]
 
-  const chatTokens = active.msgs.reduce((n, x) => n + (x.meta?.tokensIn ?? 0) + (x.meta?.tokensOut ?? 0), 0)
   const busy = busyId === active.id
   const list = models.data ?? []
-  const ordered = useMemo(() => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt), [sessions])
 
   // Remember conversations (not while a reply is streaming).
   useEffect(() => {
@@ -72,7 +55,7 @@ function ChatView() {
   useEffect(() => {
     if (!list.length || active.model) return
     const last = sessions.find((s) => s.model && list.includes(s.model))?.model
-    patch(active.id, { model: last ?? list[0] })
+    patch(active.id, { model: last ?? (list.includes("auto") ? "auto" : list[0]) })
   }, [list.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the newest text in view unless the reader scrolled up.
@@ -89,20 +72,26 @@ function ChatView() {
 
   function startNew() {
     if (!active.msgs.length) return // already blank
+    const blank = sessions.find((x) => !x.msgs.length)
+    if (blank) return setActiveId(blank.id)
     const s = newSession(active.model)
     setSessions((cur) => [s, ...cur])
     setActiveId(s.id)
-    setHistory(false)
   }
-  function remove(id: string) {
-    setSessions((cur) => {
-      const rest = cur.filter((s) => s.id !== id)
-      if (!rest.length) rest.push(newSession(active.model))
-      if (id === activeId) setActiveId(rest[0].id)
-      return rest
-    })
+  function openChat(id: string) {
+    stick.current = true
+    setActiveId(id)
+    setHistoryOpen(false)
+    requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight }))
   }
-
+  function deleteChat(id: string) {
+    if (busyId === id) abort.current?.abort()
+    const rest = sessions.filter((x) => x.id !== id)
+    const next = rest.length ? rest : [newSession(active.model)]
+    setSessions(next)
+    saveSessions(next)
+    if (id === active.id) setActiveId(next[0].id)
+  }
   /** Send the conversation so far plus a new user turn (or just regenerate the last reply). */
   async function run(sessionId: string, history: ChatMsg[]) {
     const sess = sessions.find((s) => s.id === sessionId)
@@ -172,7 +161,7 @@ function ChatView() {
             else if (ev.type === "fail") step({ kind: "fail", provider: ev.provider, text: `${ev.provider} · ${ev.model} failed (HTTP ${ev.status}${ev.message ? `: ${ev.message}` : ""})${ev.more ? ". Switching to the next model" : ""}` })
             else if (ev.type === "answer") {
               step({ kind: "answer", provider: ev.provider, text: `Answering with ${ev.provider} · ${ev.model} (account "${ev.account}")` })
-              Object.assign(meta, { provider: ev.provider, model: ev.model, account: String(ev.accountId), accountLabel: ev.account, fallbacks: String(ev.attempt - 1), asked: sess.model })
+              Object.assign(meta, { provider: ev.provider, model: ev.model, account: String(ev.accountId), accountLabel: ev.account, requestId: ev.requestId, fallbacks: String(ev.attempt - 1), asked: sess.model })
             } else if (ev.type === "error") throw new Error(ev.message ?? "request failed")
             continue
           }
@@ -225,37 +214,50 @@ function ChatView() {
   const empty = active.msgs.length === 0
   const noModels = models.data?.length === 0
 
+  const settingsFields = (id: string) => (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${id}-system`}>System prompt</Label>
+              <Textarea id={`${id}-system`} rows={4} value={active.system} onChange={(e) => patch(active.id, { system: e.target.value })} placeholder="Optional: how the assistant should behave" />
+              <SavedPrompts current={active.system} onPick={(text) => patch(active.id, { system: text })} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor={`${id}-temp`}>Temperature</Label>
+              <Input id={`${id}-temp`} inputMode="decimal" value={active.temp} onChange={(e) => patch(active.id, { temp: e.target.value })} placeholder="default" />
+              <p className="text-xs text-muted-foreground">0 to 2 (Anthropic caps at 1). Leave empty for the model's default.</p>
+            </div>
+            <div className="flex items-center justify-between">
+              <Label htmlFor={`${id}-stream`}>Stream response</Label>
+              <Switch id={`${id}-stream`} checked={active.stream} onCheckedChange={(v) => patch(active.id, { stream: v })} />
+            </div>
+          </div>
+  )
+
   return (
-    <div className="flex h-[calc(100svh-12rem)] min-h-[30rem] gap-4 md:h-[calc(100svh-6rem)] lg:h-[calc(100svh-7rem)]">
-      <aside className="hidden w-60 shrink-0 flex-col gap-2 lg:flex">
-        <Button variant="outline" className="justify-start gap-2" onClick={startNew}>
-          <Plus /> New chat
-        </Button>
-        <div className="-mx-1 flex-1 overflow-y-auto px-1">
-          <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Recent</p>
-          <SessionList sessions={ordered} activeId={active.id} onPick={setActiveId} onDelete={remove} />
-        </div>
+    <div className="flex h-[calc(100svh-8.5rem)] sm:h-[calc(100svh-9.5rem)] lg:h-[calc(100svh-7rem)] min-h-[30rem] border bg-card">
+      <aside className="hidden w-60 shrink-0 flex-col border-r md:flex" aria-label="Chat history">
+        <div className="flex min-h-12 items-center border-b px-3 font-semibold">History</div>
+        <ChatHistory sessions={sessions} activeId={active.id} onOpen={openChat} onDelete={deleteChat} />
       </aside>
 
-      <section className="flex min-w-0 flex-1 flex-col rounded-2xl border bg-card">
-        <header className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
-          <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Chat history" onClick={() => setHistory(true)}>
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="flex min-h-12 items-center justify-between gap-2 border-b px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button variant="ghost" size="icon" className="md:hidden" aria-label="Chat history" onClick={() => setHistoryOpen(true)}>
               <History />
             </Button>
+            <span className="text-xs text-muted-foreground max-sm:hidden">Model</span>
             <ModelPicker models={list} value={active.model} onChange={(m) => patch(active.id, { model: m })} />
-            {chatTokens > 0 && (
-              <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline" title="Input plus output tokens over every reply in this chat. Each reply re-sends the earlier messages, so this grows faster than the text you see.">
-                {chatTokens.toLocaleString()} tokens used in this chat
-              </span>
-            )}
           </div>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="New chat" onClick={startNew}>
-              <Plus />
+            <Button variant="outline" size="sm" aria-label="New chat" onClick={startNew} disabled={empty}>
+              <Plus /> New chat
             </Button>
-            <Button variant="ghost" size="icon" aria-label="Chat settings" onClick={() => setSettings(true)}>
+            <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Chat settings" onClick={() => setSettings(true)}>
               <SlidersHorizontal />
+            </Button>
+            <Button variant="ghost" size="sm" className="hidden lg:inline-flex" aria-pressed={panel} onClick={() => setPanel(!panel)}>
+              <SlidersHorizontal /> {panel ? "Hide settings" : "Settings"}
             </Button>
           </div>
         </header>
@@ -271,18 +273,21 @@ function ChatView() {
         >
           {empty ? (
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-4 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full border bg-background">
+              <div className="flex size-12 items-center justify-center border bg-background">
                 <Sparkles className="size-5" />
               </div>
-              <h2 className="text-2xl font-semibold tracking-tight">{noModels ? "No models yet" : "What can I help with?"}</h2>
+              <div>
+                <h2 className="text-2xl font-semibold tracking-tight">{noModels ? "No models yet" : "What can I help with?"}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{noModels ? "Add a key and its models show up here." : "Pick a model above, then type or start with one of these."}</p>
+              </div>
               {noModels ? (
-                <Link to="/providers" className={cn(buttonVariants({ variant: "outline" }))}>
-                  Add a provider and account
+                <Link to="/keys" className={cn(buttonVariants({ variant: "outline" }))}>
+                  Add a key
                 </Link>
               ) : (
-                <div className="grid w-full gap-2 sm:grid-cols-2">
+                <div className="grid w-full border-t border-l sm:grid-cols-2">
                   {SUGGESTIONS.map((s) => (
-                    <Button key={s} variant="outline" className="h-auto justify-start rounded-xl px-3 py-2.5 text-left font-normal whitespace-normal" disabled={!active.model} onClick={() => send(s, [])}>
+                    <Button key={s} variant="ghost" className="h-auto justify-start border-0 border-r border-b border-border px-3 py-3 text-left font-normal whitespace-normal" disabled={!active.model} onClick={() => send(s, [])}>
                       {s}
                     </Button>
                   ))}
@@ -300,11 +305,35 @@ function ChatView() {
           )}
         </div>
 
-        <div className="mx-auto w-full max-w-3xl px-3 pb-3">
-          <Composer disabled={!active.model} busy={busy} onSend={send} onStop={() => abort.current?.abort()} placeholder={active.model ? "Message the gateway" : "Choose a model first"} />
-          <p className="pt-1.5 text-center text-xs text-muted-foreground">Goes through your gateway with routing and fallback. Replies can be wrong; check anything important.</p>
+        <div className="border-t">
+        <div className="mx-auto w-full max-w-3xl px-3 py-3">
+          <Composer disabled={!active.model || (!!busyId && !busy)} busy={busy} onSend={send} onStop={() => abort.current?.abort()} placeholder={active.model ? "Message the gateway" : "Choose a model first"} />
+          <p className="pt-1.5 text-center text-xs text-muted-foreground">Answered by the best model that works right now, with fallback. Replies can be wrong; check anything important.</p>
+        </div>
         </div>
       </section>
+
+      {panel && (
+        <aside className="hidden w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l p-4 lg:flex xl:w-80" aria-label="Chat settings">
+          <div>
+            <div className="font-semibold">Chat settings</div>
+            <p className="text-xs text-muted-foreground">Applies to this conversation.</p>
+          </div>
+          {settingsFields("pg-side")}
+        </aside>
+      )}
+
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="flex max-h-[80svh] flex-col">
+          <DialogHeader icon={<History />}>
+            <DialogTitle>Chat history</DialogTitle>
+            <DialogDescription>Open an earlier conversation.</DialogDescription>
+          </DialogHeader>
+          <div className="flex h-[55svh] flex-col border">
+            <ChatHistory sessions={sessions} activeId={active.id} onOpen={openChat} onDelete={deleteChat} />
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={settings} onOpenChange={setSettings}>
         <DialogContent>
@@ -312,50 +341,18 @@ function ChatView() {
             <DialogTitle>Chat settings</DialogTitle>
             <DialogDescription>Applies to this conversation.</DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pg-system">System prompt</Label>
-              <Textarea id="pg-system" rows={4} value={active.system} onChange={(e) => patch(active.id, { system: e.target.value })} placeholder="Optional: how the assistant should behave" />
-              <SavedPrompts current={active.system} onPick={(text) => patch(active.id, { system: text })} />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="pg-temp">Temperature</Label>
-              <Input id="pg-temp" inputMode="decimal" value={active.temp} onChange={(e) => patch(active.id, { temp: e.target.value })} placeholder="default" />
-              <p className="text-xs text-muted-foreground">0 to 2 (Anthropic caps at 1). Leave empty for the model's default.</p>
-            </div>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="pg-stream">Stream response</Label>
-              <Switch id="pg-stream" checked={active.stream} onCheckedChange={(v) => patch(active.id, { stream: v })} />
-            </div>
-          </div>
+          {settingsFields("pg-dialog")}
           <DialogFooter>
             <Button onClick={() => setSettings(false)}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={history} onOpenChange={setHistory}>
-        <DialogContent className="max-h-[80vh] overflow-y-auto">
-          <DialogHeader icon={<History />}>
-            <DialogTitle>Chats</DialogTitle>
-            <DialogDescription>Kept in this browser only.</DialogDescription>
-          </DialogHeader>
-          <SessionList
-            sessions={ordered}
-            activeId={active.id}
-            onPick={(id) => {
-              setActiveId(id)
-              setHistory(false)
-            }}
-            onDelete={remove}
-          />
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
 
-/** Try your models: chat with one, or send the same prompt to several. */
+/** Try your models: chat with auto or pick one, and see which model answered, how long it took and any fallbacks. */
 export function PlaygroundPage() {
   return (
     <>
@@ -363,7 +360,8 @@ export function PlaygroundPage() {
       <HashTabs
         tabs={[
           { id: "chat", label: "Chat", content: <ChatView /> },
-          { id: "compare", label: "Compare models", content: <CompareView /> },
+          { id: "compare", label: "Compare", content: <Compare /> },
+          { id: "prompts", label: "Prompts", content: <PromptLibrary /> },
         ]}
       />
     </>

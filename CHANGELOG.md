@@ -2,6 +2,21 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.1.0 (2026-12-18)
+
+- Adaptive routing engine, now the default (Settings → Routing; `ROUTING_ENGINE=classic` or the Classic choice keeps the original): scores models on recent results, speed, intelligence and quota left, up to 20 attempts, rests limited models and keys
+- New strategies and routes: Custom weights, `auto:smart|fast|cheap|reliable|balanced`, named chains as `auto:<chain>`, optional decision routing
+- Four-window quota tracking (requests and tokens per minute and day, monthly token budget) from a signed model catalog with sourced limits; opt-in catalog updates
+- Models page rebuilt as a dashboard: strategy card, budget bars, router pressure, sortable table, model detail page, Image/Audio/Embeddings/Decision/Search/Fusion tabs, Ctrl+K command palette
+- Optional prompt compression (lossless, standard, aggressive), fusion judge settings, `Idempotency-Key`, `/v1/docs` and `/v1/openapi.json`, more MCP tools
+- `gateway-ai setup` writes agent config for Claude Code, OpenCode, Codex and Aider
+- Keys: import from a .env file, free-providers checklist; Analytics: server events, first-word timing; Usage: 90 days and by provider
+- Keys: export list (JSON, CSV, .env template), provider quota signals; model page: your own per-key request limits; Settings: optional system-date line; Fusion: choose the panel models; `X-Fallback-Detail: 1` adds timings to the fallback trail
+- 27 more providers from freellmapi's list in Add key (20 with free routes): FreeInference, FreeModel, Inferbase, IteraCompute, KiosAPI, LLMTR, Lucidity, Meldport, NovAI, Plugsky, Router9, Typhoon, cheapllm.shop, Gizmo, Nabh, Septor, SimpleLLM, Zro, DreamPrompting, TokenReply, plus Clod, Kado, MegaNova, Munito, AINative, B.AI and Pollinations (API key). Each endpoint answered when tested; free-route wording follows freellmapi's notes
+- Key-less providers are remembered per provider: a new one in a later version is added on the next start, one you removed stays removed, and any whose models were never fetched are fetched at start
+- Adaptive engine upkeep: degraded mode now follows real provider health, resting keys are probed for early recovery, and a late attempt is cut off when the time budget ends; unified groups can be created and edited on the Models page
+- The interface is English only; translations were removed
+
 ## 1.0.13 (2026-12-18)
 
 - Do not fetch every provider's catalogue when listing models for a route-only key

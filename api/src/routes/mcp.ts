@@ -1,69 +1,44 @@
 /**
- * A small MCP server (streamable HTTP, no session) so an AI assistant can look at the gateway and, with admin rights,
- * change its routes. Reading needs a gateway key or an admin sign-in; changing needs ADMIN_TOKEN or an admin sign-in.
+ * A small MCP server (streamable HTTP, no session) so an AI assistant can look at the gateway: its models, limits and recent
+ * requests. Reading needs a gateway key or an admin sign-in.
  */
+import { getCompression } from "../gateway/compression/settings.js";
+import { compressionStats } from "../gateway/compression/stats.js";
 import { VERSION } from "../lib/version.js";
 import type { Context } from "hono";
 import { and, desc, eq, gt, gte, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client.js";
-import { accounts, gatewayKeys, modelLimits, providers, routes, routeTargets, sessions, usageLogs, users } from "../db/schema.js";
+import { accounts, gatewayKeys, modelLimits, providers, sessions, usageLogs, users } from "../db/schema.js";
 import { safeEqual } from "../lib/admin-auth.js";
 import { sha256 } from "../lib/crypto.js";
 import { workingModels } from "../gateway/model-overview.js";
-import { rerouteAll, rerouteRoute } from "../gateway/auto-routes.js";
+import { RANK_STRATEGIES, applyRanking, getRankStrategy, rankedModels, setRankStrategy } from "../gateway/ranking.js";
+import { getRoutingEngine } from "../lib/app-settings.js";
+import { getRoutingSettings } from "../lib/routing-settings.js";
+import { activeCooldowns } from "../gateway/quota/cooldowns.js";
+import { cacheSize } from "../lib/response-cache.js";
+import { getSaver } from "../lib/app-settings.js";
+import { v1 } from "./v1.js";
 
 /** keyId set: a gateway key, which only sees its own requests. admin: may change things. */
-type Caller = { keyId: number | null; admin: boolean };
+type Caller = { keyId: number | null; admin: boolean; token?: string };
 
 async function who(c: Context): Promise<Caller | null> {
   const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  if (process.env.ADMIN_TOKEN && safeEqual(token, process.env.ADMIN_TOKEN)) return { keyId: null, admin: true };
+  if (process.env.ADMIN_TOKEN && safeEqual(token, process.env.ADMIN_TOKEN)) return { keyId: null, admin: true, token };
   if (token.startsWith("ar-")) {
     const [k] = await db.select().from(gatewayKeys).where(and(eq(gatewayKeys.keyHash, sha256(token)), isNull(gatewayKeys.revokedAt)));
-    return k && !(k.expiresAt && k.expiresAt.getTime() <= Date.now()) ? { keyId: k.id, admin: false } : null;
+    return k && !(k.expiresAt && k.expiresAt.getTime() <= Date.now()) ? { keyId: k.id, admin: false, token } : null;
   }
   const [s] = await db.select({ role: users.role }).from(sessions).innerJoin(users, eq(users.id, sessions.userId)).where(and(eq(sessions.tokenHash, sha256(token)), gt(sessions.expiresAt, new Date())));
-  return s ? { keyId: null, admin: s.role !== "viewer" } : null;
+  return s ? { keyId: null, admin: s.role !== "viewer", token } : null;
 }
 
 type Args = Record<string, unknown>;
 type Tool = { description: string; input?: Record<string, { type: string; description: string }>; required?: string[]; changes?: boolean; run: (args: Args, caller: Caller) => Promise<unknown> };
 
-async function routeNamed(name: unknown) {
-  const all = await db.select().from(routes);
-  const r = all.find((x) => x.alias.toLowerCase() === String(name).toLowerCase());
-  if (!r) throw new Error(`No route "${name}". Routes: ${all.map((x) => x.alias).join(", ") || "none"}`);
-  return r;
-}
-
-async function targetsOf(routeId: number) {
-  const provs = new Map((await db.select().from(providers)).map((p) => [p.id, p.name]));
-  const rows = await db.select().from(routeTargets).where(eq(routeTargets.routeId, routeId)).orderBy(routeTargets.position);
-  return rows.map((t) => ({ ...t, name: `${provs.get(t.providerId)}/${t.upstreamModel}` }));
-}
-
-/** "Provider/model" split at the first slash; model names often contain more of them. */
-async function providerAndModel(value: unknown) {
-  const text = String(value);
-  const slash = text.indexOf("/");
-  const all = await db.select().from(providers);
-  const p = all.find((x) => x.name.toLowerCase() === text.slice(0, slash).toLowerCase());
-  if (slash < 1 || !p) throw new Error(`Give the model as "Provider/model". Providers: ${all.map((x) => x.name).join(", ")}`);
-  return { providerId: p.id, upstreamModel: text.slice(slash + 1) };
-}
-
-/** A route edited by hand is no longer rebuilt automatically, the same as on the Routes page. */
-const takeOver = (id: number) => db.update(routes).set({ auto: false }).where(eq(routes.id, id));
-
-const ROUTE = { route: { type: "string", description: "Route name, e.g. coding" } };
-const MODEL = { model: { type: "string", description: "Provider/model, e.g. Gemini/models/gemini-3.5-flash" } };
-
 const TOOLS: Record<string, Tool> = {
-  list_routes: {
-    description: "The gateway's routes, their strategy and the models in each.",
-    run: async () => Promise.all((await db.select().from(routes)).map(async (r) => ({ route: r.alias, enabled: r.enabled, strategy: r.strategy, models: (await targetsOf(r.id)).map((t) => t.name) }))),
-  },
   free_models: {
     description: "Models you can use for free right now, with their context size and the limits their provider publishes (when it does).",
     input: { provider: { type: "string", description: "Only this provider, e.g. Groq" }, limit: { type: "integer", description: "How many, up to 200 (default 50)" } },
@@ -74,12 +49,6 @@ const TOOLS: Record<string, Tool> = {
         .slice(0, Math.min(Math.max(Number(a.limit) || 50, 1), 200))
         .map((m) => ({ model: m.name, tested: m.status === "ok", context: m.contextWindow, limits: m.limits ? { rpm: m.limits.rpm, rpd: m.limits.rpd, tpm: m.limits.tpm, tpd: m.limits.tpd, source: m.limits.source } : null }));
     },
-  },
-  reroute: {
-    description: "Put the best tested models first again. Give a route name for one route, or leave it out for all of them.",
-    input: { route: { type: "string", description: "Route name; leave out for every route" } },
-    changes: true,
-    run: async (a) => (typeof a.route === "string" && a.route ? rerouteRoute((await routeNamed(a.route)).id) : rerouteAll()),
   },
   list_resting: {
     description: "Models that are resting after an error or a used-up limit, and until when (UTC).",
@@ -122,47 +91,65 @@ const TOOLS: Record<string, Tool> = {
         .groupBy(usageLogs.upstreamModel);
     },
   },
-  set_route_enabled: {
-    description: "Switch a route on or off.",
-    input: { ...ROUTE, enabled: { type: "boolean", description: "true to switch it on" } },
-    required: ["route", "enabled"],
-    changes: true,
-    run: async (a) => {
-      const r = await routeNamed(a.route);
-      await db.update(routes).set({ enabled: a.enabled === true }).where(eq(routes.id, r.id));
-      return { route: r.alias, enabled: a.enabled === true };
+  chat: {
+    description: "Ask the gateway a question and get the answer, using any route name, \"auto\", or Provider/model. Uses your own key's limits.",
+    input: { prompt: { type: "string", description: "What to ask" }, model: { type: "string", description: "Route, auto, auto:smart, or Provider/model (default auto)" }, max_tokens: { type: "integer", description: "Longest answer, default 500" } },
+    required: ["prompt"],
+    run: async (a, caller) => {
+      if (!caller.token) throw new Error("No key to ask with");
+      const res = await v1.request("/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${caller.token}` },
+        body: JSON.stringify({ model: typeof a.model === "string" && a.model ? a.model : "auto", messages: [{ role: "user", content: String(a.prompt) }], max_tokens: Math.min(Math.max(Number(a.max_tokens) || 500, 1), 4000), stream: false }),
+      });
+      const j = (await res.json()) as { choices?: { message?: { content?: string } }[]; error?: { message?: string } };
+      if (!res.ok) throw new Error(j.error?.message ?? `The gateway answered ${res.status}`);
+      return { answer: j.choices?.[0]?.message?.content ?? "", answeredBy: decodeURIComponent(res.headers.get("x-ai-routes-model") ?? ""), provider: decodeURIComponent(res.headers.get("x-ai-routes-provider") ?? "") };
     },
   },
-  add_route_model: {
-    description: "Add a model to the end of a route.",
-    input: { ...ROUTE, ...MODEL },
-    required: ["route", "model"],
-    changes: true,
-    run: async (a) => {
-      const r = await routeNamed(a.route);
-      const t = await providerAndModel(a.model);
-      const now = await targetsOf(r.id);
-      if (now.some((x) => x.providerId === t.providerId && x.upstreamModel === t.upstreamModel)) return { route: r.alias, note: "Already in the route" };
-      await db.insert(routeTargets).values({ ...t, routeId: r.id, position: now.length ? Math.max(...now.map((x) => x.position)) + 1 : 0 });
-      await takeOver(r.id);
-      return { route: r.alias, models: (await targetsOf(r.id)).map((x) => x.name) };
+  list_models: {
+    description: "The models that can be used right now, best first, with their rank, size, context size and whether they handle tools and images.",
+    input: { limit: { type: "integer", description: "How many, up to 200 (default 30)" }, tools: { type: "boolean", description: "Only models that handle tool calls" } },
+    run: async (a) =>
+      (await rankedModels())
+        .filter((m) => m.enabled && (a.tools !== true || m.tools))
+        .slice(0, Math.min(Math.max(Number(a.limit) || 30, 1), 200))
+        .map((m) => ({ model: m.name, rank: m.rank, size: m.catalog?.sizeLabel ?? null, tested: m.status === "ok", free: m.free, context: m.contextWindow, tools: m.tools, vision: m.vision, notes: m.notes?.length ? m.notes : undefined })),
+  },
+  provider_health: {
+    description: "Each provider with its keys, and what is resting right now and why.",
+    run: async () => {
+      const [provs, accs, rests] = await Promise.all([db.select().from(providers), db.select().from(accounts), activeCooldowns()]);
+      return provs.map((p) => {
+        const mine = accs.filter((a) => a.providerId === p.id);
+        const resting = rests.filter((r) => r.providerId === p.id);
+        return { provider: p.name, enabled: p.enabled, keys: mine.length, keysEnabled: mine.filter((a) => a.enabled).length, resting: resting.map((r) => ({ model: r.model, why: r.source, until: new Date(r.expiresAt).toISOString() })) };
+      });
     },
   },
-  remove_route_model: {
-    description: "Take a model out of a route.",
-    input: { ...ROUTE, ...MODEL },
-    required: ["route", "model"],
+  routing_info: {
+    description: "How requests are routed now: the engine, the ranking strategy and the routing settings.",
+    run: async () => ({ engine: await getRoutingEngine(), rankStrategy: await getRankStrategy(), strategies: RANK_STRATEGIES, settings: await getRoutingSettings() }),
+  },
+  compression_stats: {
+    description: "What prompt compression has saved since the server started: requests, estimated tokens, and per engine.",
+    run: async () => ({ mode: (await getCompression()).mode, ...compressionStats() }),
+  },
+  cache_info: {
+    description: "Whether repeated requests are answered from memory, and how many answers are kept.",
+    run: async () => ({ responseCache: (await getSaver()).responseCache, answersKept: cacheSize() }),
+  },
+  set_strategy: {
+    description: "Change the ranking strategy that the auto model follows (balanced, smartest, fastest, reliable, manual). Needs an admin sign-in.",
+    input: { strategy: { type: "string", description: "One of: balanced, smartest, fastest, reliable, manual" } },
+    required: ["strategy"],
     changes: true,
     run: async (a) => {
-      const r = await routeNamed(a.route);
-      const t = await providerAndModel(a.model);
-      const now = await targetsOf(r.id);
-      const gone = now.filter((x) => x.providerId === t.providerId && x.upstreamModel === t.upstreamModel);
-      if (!gone.length) throw new Error(`That model is not in ${r.alias}`);
-      if (gone.length === now.length) throw new Error("A route needs at least one model");
-      for (const x of gone) await db.delete(routeTargets).where(eq(routeTargets.id, x.id));
-      await takeOver(r.id);
-      return { route: r.alias, models: (await targetsOf(r.id)).map((x) => x.name) };
+      const s = String(a.strategy);
+      if (!(RANK_STRATEGIES as readonly string[]).includes(s)) throw new Error(`Choose one of: ${RANK_STRATEGIES.join(", ")}`);
+      await setRankStrategy(s as (typeof RANK_STRATEGIES)[number]);
+      await applyRanking();
+      return { strategy: await getRankStrategy() };
     },
   },
 };

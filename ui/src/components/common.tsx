@@ -3,7 +3,6 @@ import { KindBadges } from "@/components/kind-badges"
 import { useState } from "react"
 import { Copy, Sparkles, TriangleAlert } from "lucide-react"
 import { motion } from "framer-motion"
-import { EASE } from "@/lib/motion"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -12,13 +11,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { toast } from "sonner"
 
+/** A short line of context with the view's controls beside it, for views that sit inside a tab. */
+export function SubHeader({ description, children }: { description?: string; children?: React.ReactNode }) {
+  return (
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      {description ? <p className="max-w-2xl text-sm text-muted-foreground">{description}</p> : <span />}
+      <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:max-w-full [&>button]:whitespace-normal">{children}</div>
+    </div>
+  )
+}
+
 export function PageHeader({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) {
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div className="min-w-0">
         <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight">{title}</h1>
-        <motion.span aria-hidden className="bg-brand mt-2 block h-[3px] rounded-full shadow-glow" initial={{ width: 0 }} animate={{ width: 56 }} transition={{ duration: 0.7, ease: EASE, delay: 0.1 }} />
-        {description && <p className="mt-2.5 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>}
       </div>
       <div className="flex max-w-full shrink-0 flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:max-w-full [&>button]:whitespace-normal">{children}</div>
     </div>
