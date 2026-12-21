@@ -2,6 +2,10 @@
 
 What changed in each version. The version number is set with `node scripts/version.mjs <number>`.
 
+## 1.1.1 (2026-12-21)
+
+- Update README numbers and screenshots; remove the empty Language row
+
 ## 1.1.0 (2026-12-18)
 
 - Adaptive routing engine, now the default (Settings → Routing; `ROUTING_ENGINE=classic` or the Classic choice keeps the original): scores models on recent results, speed, intelligence and quota left, up to 20 attempts, rests limited models and keys
